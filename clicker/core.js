@@ -1,16 +1,46 @@
 "use strict";
 if (/index\.html$/.test(location.pathname)) history.replaceState(null, "", location.pathname.replace(/index\.html$/, "") + location.search + location.hash);   // adresse propre : /clicker/ sans index.html
 // Core : state, formats, boucle, Voile (surchauffe), Grimoire (gacha), hors-ligne, sauvegarde locale.
-const PREFS_KEY = "coffre-prefs", readPrefs = () => { try { return Object.assign({ sound: true, vibe: true }, JSON.parse(localStorage.getItem(PREFS_KEY) || "{}")); } catch (e) { return { sound: true, vibe: true }; } };
+const PREFS_KEY = CHANNEL.lsk("coffre-prefs"), readPrefs = () => { try { return Object.assign({ sound: true, vibe: true }, JSON.parse(localStorage.getItem(PREFS_KEY) || "{}")); } catch (e) { return { sound: true, vibe: true }; } };
 let SOUND = readPrefs().sound !== false;               // son activé ? (réglable ici et dans Options du Coffre)
-const KEY = "coffre-clicker", $ = id => document.getElementById(id), M = (k, d) => Spells.mod(k, d);
-const U = ["nL","µL","mL","L","kL","ML","GL","TL","PL","EL"], SF = ["","K","M","B","T","Qa","Qi"];
+const KEY = CHANNEL.lsk("coffre-clicker"), $ = id => document.getElementById(id), M = (k, d) => Spells.mod(k, d);
+const U = ["nL","µL","mL","L","kL","ML","MdL","BL","BiL","TL"], SF = ["","K","M","Md","Bn","Bi","T"];   // Éther = VOLUME en litres : nL µL mL L kL ML(méga) MdL(milliard) BL(billion) BiL(billiard) TL(trillion)
 const fE = v => { if (v < 1e3) return v.toFixed(v < 10 ? 2 : 1) + " nL"; const i = Math.min(Math.floor(Math.log10(v) / 3), 9), x = v / 1e3 ** i; return x.toFixed(x < 10 ? 2 : x < 100 ? 1 : 0) + " " + U[i]; };
 const fN = v => { if (v < 1e3) return v < 10 ? v.toFixed(1) : Math.floor(v) + ""; const i = Math.min(Math.floor(Math.log10(v) / 3), 6); return (v / 1e3 ** i).toFixed(2) + SF[i]; };
+// FORMATS-BEGIN (testé par scripts/tests/format.test.js)
+// Suffixes FRANÇAIS (échelle longue) : K mille · M million · Md milliard · Bn billion · Bi billiard · T trillion. Indices inchangés, libellés seuls.
+const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹", sciN = v => { if (!(v >= 1e4)) return ""; let e = Math.floor(Math.log10(v)), m = v / 10 ** e; if (m >= 9.9995) { m = 1; e++; } return m.toFixed(3).replace(/\.?0+$/, "").replace(".", ",") + "·10" + String(e).split("").map(d => SUP[d]).join(""); };
+const spaced = v => Math.floor(v).toLocaleString("fr-FR");
+// Valeur COMPLÈTE (bulle au toucher / survol) : « 1 234 567 890 · 1,23 Md · 1,235·10⁹ » (Éther : nL puis volume). `rate` = par seconde (décimales gardées).
+const fFull = (v, kind, rate) => {
+  v = +v || 0; const s = rate ? " /s" : "", main = (rate && v < 1e3 ? v.toFixed(2).replace(".", ",") : spaced(v)) + (kind === "E" ? " nL" : kind === "S" ? " Sg" : "") + s;
+  const ab = v >= 1e3 ? (kind === "E" ? fE(v) : fN(v)) + s : "", sc = sciN(v);
+  return [main, ab, sc].filter(Boolean).join("\n");
+};
+// Même valeur avec l'UNITÉ en police Inter (Cinzel n'a pas de minuscules : « mL » s'y affichait « ML », « µL » « ML »)
+const fEh = v => { const t = fE(v), i = t.lastIndexOf(" "); return t.slice(0, i) + " <span class='eu'>" + t.slice(i + 1) + "</span>"; };
+// FORMATS-END
 
 let S = { eth: 0, sg: 0, b: {}, seen: Date.now() };
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
-const save = () => { S.seen = Date.now(); localStorage.setItem(KEY, JSON.stringify(S)); };
+const save = () => { Stats.flush(); S.seen = Date.now(); localStorage.setItem(KEY, JSON.stringify(S)); };
+// v2.a3.6 : MIGRATION de l'apprentissage des sorts (S.spV < 2 → seul S.sp est remis à zéro ; bâtiments, Éther, Sagesse, fragments, stats intacts). Avant tout accès cloud.
+const SP_MIGRATED = Prog.migrate(S);
+// ============================================================
+// SAISON DU CLICKER (v2.a3.34) — ★ CK_SEASON : l'augmenter remet TOUT le Clicker à zéro (Éther, Sagesse, bâtiments, sorts, decks, école, rang, examens, STATISTIQUES)
+// au premier lancement de chaque joueur. Seuls `fr` (fragments gagnés : le pont vers le Coffre reste idempotent) et le compte sont gardés. S.rz+1 et S.spV+1 :
+// l'état remis à zéro gagne contre toute copie plus ancienne (cloud, autre appareil). La PTU n'est PAS remise à zéro (simple tampon) sauf SEASON_ON_PTU = true.
+// ============================================================
+const CK_SEASON = 1, SEASON_ON_PTU = false;
+function seasonCheck(rzFloor) {
+  if ((S.season || 0) >= CK_SEASON) return false;
+  if (CHANNEL.ptu && !SEASON_ON_PTU) { S.season = CK_SEASON; return false; }
+  const keep = { fr: S.fr, uid: S.uid, rz: Math.max(S.rz || 0, rzFloor || 0) + 1, spV: Math.max(S.spV || Prog.SPV, Prog.SPV) + 1, season: CK_SEASON };
+  Object.keys(S).forEach(k => delete S[k]); Object.assign(S, { eth: 0, sg: 0, b: {}, seen: Date.now(), g: { n: 0, t: "norm", need: 0, got: 0 } }, keep);
+  Prog.migrate(S); S.sp = Prog.emptySp(); S.pend = []; S.pdone = []; window.SEASON_RESET = 1; return true;
+}
+const sameSeason = (a, b) => ((a && a.season) || 0) === ((b && b.season) || 0);   // les statistiques d'une saison précédente ne sont jamais refusionnées
+seasonCheck(0);                     // (la sauvegarde suit dans DOMContentLoaded : `save()` dépend de `dayKey`, défini plus bas)
 
 // ---- Fragments de clés : EFFORT ACTIF uniquement (clic/sort < 10 s). 5 min d'effort = 1 fragment (5 fragments = 1 clé du Coffre).
 // 10-15 min tryhard ≈ 2-3 fragments · plafond 9/jour (≈ 1,8 clé) · le farm idle ne donne rien À CE NIVEAU (le flux passif = micro-fragments, ci-dessous). `fr.earned` est cumulatif : le Coffre
@@ -69,7 +99,7 @@ function grain(c, dt) {                                // grains du Voile → fi
 }
 function fragUI(f, c, dt) {
   const t = keyTotal(f);
-  if (lastT >= 0 && Math.floor(t / 5) > Math.floor(lastT / 5) && !keyBusy) keyFly();
+  if (lastT >= 0 && Math.floor(t / 5) > Math.floor(lastT / 5) && !keyBusy) { keyFly(); Stats.add("keys", 1); Stats.ms("key"); }
   lastT = t;
   if (lastE >= 0 && f.earned > lastE) { const v = $("fvial"); v.classList.remove("flash"); void v.offsetWidth; v.classList.add("flash"); }
   lastE = f.earned;
@@ -119,7 +149,7 @@ function fragTick(dt, c) {
   if (f.today < FR_DAY && Spells.active()) {
     f.eff += dt;
     if (f.eff >= FR_SEC) {
-      f.eff -= FR_SEC; f.earned++; f.today++; sfx("gold"); save(); cloudSave(true);
+      f.eff -= FR_SEC; f.earned++; f.today++; Stats.add("frA", 1); sfx("gold"); save(); cloudSave(true);
       toast("✦ Fragment de clé obtenu — envoyé au Coffre (" + f.today + "/" + FR_DAY + " aujourd'hui)");
     }
   }
@@ -127,7 +157,7 @@ function fragTick(dt, c) {
   $("fr").textContent = f.today + " / " + FR_DAY;
   $("frs").textContent = f.today >= FR_DAY ? "Quota du jour atteint" : "Prochain : " + Math.floor(r / 60) + ":" + String(r % 60).padStart(2, "0") + " d'effort";
   const np = microAdd(fragRate(c.ethPS) * dt);          // flux passif (silencieux : aucun son hors geste utilisateur)
-  if (np) { save(); cloudSave(true); toast("✦ Micro-fragments : +" + np + " fragment(s) passif(s) — envoyé au Coffre (" + f.pday + "/" + FR_PCAP + " aujourd'hui)"); }
+  if (np) { Stats.add("frP", np); save(); cloudSave(true); toast("✦ Micro-fragments : +" + np + " fragment(s) passif(s) — envoyé au Coffre (" + f.pday + "/" + FR_PCAP + " aujourd'hui)"); }
   fragUI(f, c, dt);
 }
 
@@ -146,7 +176,7 @@ function clickerKeyETA() {
   return sec > M("offlineCap", 8) * 3600 ? 0 : Date.now() + sec * 1e3;
 }
 async function pushSchedule(force) {
-  const u = window.auth && window.auth.currentUser; if (!u || !window.setDoc || readPrefs().push === false || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  const u = window.auth && window.auth.currentUser; if (CHANNEL.ptu || !u || !window.setDoc || readPrefs().push === false || typeof Notification === "undefined" || Notification.permission !== "granted") return;
   const at = clickerKeyETA(), sig = at ? Math.round(at / 6e4) : 0; if (!force && sig === pushSig) return; pushSig = sig;
   try { await window.setDoc(window.doc(window.db, "push", u.uid), { clickerAt: at || null, updatedAt: new Date().toISOString() }, { merge: true }); } catch (e) { pushSig = ""; }
 }
@@ -156,51 +186,66 @@ async function pushSchedule(force) {
 //  • `S.uid` : l'état local appartient à un compte ; s'il est différent du compte connecté, il est ignoré (jamais mélangé).
 //  • Aucune écriture cloud tant que le chargement du cloud n'a pas réussi (`cloudReady`) ; chaque écriture est une TRANSACTION qui refuse de
 //    remplacer un cloud plus avancé (autre appareil) : on recharge alors le cloud au lieu de l'écraser.
-const progScore = X => {
-  if (!X) return 0;
-  const b = Object.values(X.b || {}).reduce((a, v) => a + (v || 0), 0), sp = X.sp && X.sp.learned ? Object.keys(X.sp.learned).length : 0;
-  return b * 1000 + sp * 100000 + ((X.g && X.g.n) || 0) * 10 + ((X.fr && X.fr.earned) || 0) * 1000;
-};
-let cloudT = 0, cloudReady = false, cloudUid = "";
+//  • v2.a3.6 : `progScore(X, Y)` ne compte les sorts appris / examens que si X et Y ont la même version d'apprentissage `spV` (logique pure : clicker/progress.js).
+const progScore = (X, Y) => Prog.score(X, Y);
+let cloudT = 0, cloudReady = false, cloudUid = "", spReload = 0;
 async function cloudSave(force) {
   pushSchedule(force);
   const u = window.auth && window.auth.currentUser, n = Date.now(); if (!u || !cloudReady || cloudUid !== u.uid || (!force && n - cloudT < 3e4)) return; cloudT = n;
-  const ref = window.doc(window.db, "players", u.uid), body = () => ({ clicker: { json: JSON.stringify(S), earned: (S.fr && S.fr.earned) || 0, ts: n } });
+  const ref = window.doc(window.db, CHANNEL.col("players"), u.uid), body = () => (Stats.flush(), { clicker: { json: JSON.stringify(S), earned: (S.fr && S.fr.earned) || 0, ts: n } });
   try {
     if (!window.runTransaction) return void await window.setDoc(ref, body(), { merge: true });
     await window.runTransaction(window.db, async tx => {
       const cur = await tx.get(ref), C = cur.exists() && cur.data().clicker; let R = null;
       if (C && C.json) { try { R = JSON.parse(C.json); } catch (e) {} }
-      if (R && progScore(R) > progScore(S)) throw new Error("STALE");                  // le cloud est plus avancé : on ne l'écrase pas
+      if (R) { if (sameSeason(S, R)) Stats.mergeFrom(S, R); if (Prog.fixSp(S, S, R)) spReload = 1; }      // stats : max par clé, jamais de régression ; sp : la version d'apprentissage la plus haute gagne, célébrations en union
+      if (R && progScore(R, S) > progScore(S, R)) throw new Error("STALE");                  // le cloud est plus avancé : on ne l'écrase pas
       tx.set(ref, body(), { merge: true });
     });
+    if (spReload) { spReload = 0; Spells.init(); }
   } catch (e) {
     if (e && e.message === "STALE") { cloudReady = false; cloudLoad(u); }                // autre appareil plus avancé → on le récupère
     else console.warn("cloudSave", e);
   }
 }
+// Remise à zéro COMPLÈTE du clicker (v2.a3.27, demandée par le joueur, fenêtre de confirmation dans l'Académie) : Éther, Sagesse, bâtiments, sorts, rang, examens, decks, école.
+// CONSERVÉS : fragments gagnés (S.fr : le pont vers le Coffre reste idempotent), statistiques, verrou de triche, compte. S.rz+1 et S.spV+1 : la remise à zéro gagne contre le cloud.
+// v2.a3.34 : temps VISIBLE (onglet au premier plan) et temps d'ÉQUIPEMENT de chaque sort (équilibrage : quels sorts sont vraiment joués), par seconde
+let stT = 0;
+function statT(dt) { stT += dt; if (stT < 1) return; const k = Math.floor(stT); stT -= k; if (document.visibilityState !== "visible") return; Stats.add("vis", k); const q = (S.sp && S.sp.eq) || {}; ["V", "G"].forEach(p => (q[p] || []).forEach(id => { if (id) Stats.addIn("eqT", id, k); })); }
+async function resetAllProgress() {
+  Stats.flush(); const keep = { fr: S.fr, lock: S.lock || 0, uid: S.uid, introSeen: S.introSeen, rz: (S.rz || 0) + 1, spV: (S.spV || Prog.SPV) + 1 }, st = Stats.pick(S);
+  Object.keys(S).forEach(k => delete S[k]); Object.assign(S, { eth: 0, sg: 0, b: {}, seen: Date.now(), g: { n: 0, t: "norm", need: 0, got: 0 } }, keep);   // g : le tick tourne encore jusqu'au rechargement
+  Stats.mergeFrom(S, st); Stats.add("rz", 1); Prog.migrate(S); S.sp = Prog.emptySp(); S.pend = []; S.pdone = [];
+  save(); try { await cloudSave(true); } catch (e) {}
+  location.reload();
+}
+window.resetAllProgress = resetAllProgress;
 async function cloudLoad(u) {
   try {
-    const snap = await window.getDoc(window.doc(window.db, "players", u.uid)), c = snap.exists() ? snap.data().clicker : null, st = snap.exists() ? snap.data().state : null;
-    if (st) { CK = { fr: st.fragments || 0, claimed: st.clickerClaimed || 0 }; lastT = lastE = -1; }   // lecture seule : segments de la clé
+    const snap = await window.getDoc(window.doc(window.db, CHANNEL.col("players"), u.uid)), c = snap.exists() ? snap.data().clicker : null, st = snap.exists() ? snap.data().state : null;
+    if (st) { CK = { fr: st.fragments || 0, claimed: st.clickerClaimed || 0, pseudo: st.pseudo || "" }; lastT = lastE = -1; }   // pseudo : nom du candidat sur le diplôme   // lecture seule : segments de la clé
+    if (CHANNEL.ptu && !st) { toast("PTU : choisis d'abord ton compte PTU depuis le Coffre"); return; }   // le compte PTU est créé par le Coffre (copie du live ou départ à zéro) ; le clicker n'écrit rien avant
     let R = null; if (c && c.json) { try { R = JSON.parse(c.json); } catch (e) {} }
-    const foreign = !!(S.uid && S.uid !== u.uid), lp = foreign ? -1 : progScore(S), cp = R ? progScore(R) : -1;
-    if (R && (cp > lp || (cp === lp && (R.seen || 0) > (S.seen || 0)))) {                // le cloud est plus avancé (ou égal et plus récent)
+    const foreign = !!(S.uid && S.uid !== u.uid), base = Prog.decide(S, R, foreign);
+    Stats.flush(); const keepSt = foreign ? null : Stats.pick(S), L0 = foreign ? { spV: Prog.SPV, sp: Prog.emptySp(), pend: [], pdone: [], lock: 0 } : { spV: S.spV, sp: S.sp, pend: S.pend, pdone: S.pdone, lock: S.lock, season: S.season };   // stats et apprentissage locaux à réappliquer si l'état cloud remplace S
+    if (base === "cloud") {                                                              // le cloud est plus avancé (ou égal et plus récent)
       const fr = mergeFr(foreign ? {} : S.fr || {}, R.fr || {});
-      Object.keys(S).forEach(k => delete S[k]); Object.assign(S, R); S.fr = fr; Spells.init(); toast("☁ Progression synchronisée");
-    } else if (foreign) {                                                                // compte sans sauvegarde, état local d'un AUTRE compte : on repart à zéro
-      Object.keys(S).forEach(k => delete S[k]); Object.assign(S, { eth: 0, sg: 0, b: {}, seen: Date.now() }); Spells.init();
-    } else if (R) S.fr = mergeFr(S.fr || {}, R.fr || {});
+      Object.keys(S).forEach(k => delete S[k]); Object.assign(S, R); S.fr = fr; if (keepSt && sameSeason(S, L0)) Stats.mergeFrom(S, keepSt); Prog.migrate(S); Prog.fixSp(S, L0, R); seasonCheck(R.rz || 0); Spells.init(); toast("☁ Progression synchronisée");
+    } else if (base === "reset") {                                                       // compte sans sauvegarde, état local d'un AUTRE compte : on repart à zéro
+      Object.keys(S).forEach(k => delete S[k]); Object.assign(S, { eth: 0, sg: 0, b: {}, seen: Date.now() }); Prog.migrate(S); Spells.init();
+    } else if (R) { S.fr = mergeFr(S.fr || {}, R.fr || {}); if (sameSeason(S, R)) Stats.mergeFrom(S, R); if (Prog.fixSp(S, L0, R)) Spells.init(); }
     S.uid = u.uid; if (!(S.g && S.g.need > 0)) { S.g = { n: 0, t: "norm", need: 0, got: 0 }; nextPage(false); }
     lastT = lastE = -1; save(); cloudReady = true; cloudUid = u.uid; cloudSave(true);
   } catch (e) { console.warn("cloudLoad", e); }
 }
 
-let heat = 0, hot = 0, hotMs = 5000, last = Date.now(), ac, tt;
+let lastEh = "", heat = 0, hot = 0, hotMs = 5000, last = Date.now(), ac, tt;
 const PG = { red: { p: .05, x: 4, d: 10, n: "Page Nécrotique" }, gold: { p: .01, x: 12, d: 8, n: "Page Dorée" } };
 
 // Audio (Web Audio) : [freq, type, durée, volume]
-const noise = (c, d) => { const b = c.createBuffer(1, c.sampleRate * d, c.sampleRate), a = b.getChannelData(0); for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1; const s = c.createBufferSource(); s.buffer = b; return s; };
+const NZ = {};                                         // tampons de bruit mis en cache (par durée) : plus d'allocation de milliers d'échantillons à chaque clic
+const noise = (c, d) => { let b = NZ[d]; if (!b || b.sampleRate !== c.sampleRate) { b = NZ[d] = c.createBuffer(1, Math.ceil(c.sampleRate * d), c.sampleRate); const a = b.getChannelData(0); for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1; } const s = c.createBufferSource(); s.buffer = b; return s; };
 const rumble = (c, n, v, d) => {                       // grondement sourd
   const o = c.createOscillator(), l = c.createBiquadFilter(), g = c.createGain(); o.type = "sawtooth"; l.type = "lowpass"; l.frequency.value = 160;
   o.frequency.setValueAtTime(70, n); o.frequency.exponentialRampToValueAtTime(38, n + d); g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(.001, n + d);
@@ -252,13 +297,26 @@ const ptIn = (e, p) => {                               // point d'un clic dans l
   if (e.detail === 0 || (!e.clientX && !e.clientY)) { const t = e.currentTarget && e.currentTarget.getBoundingClientRect ? e.currentTarget.getBoundingClientRect() : r; return { x: t.left + t.width / 2 - r.left, y: t.top + t.height / 2 - r.top }; }
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 };
-const fl = (e, txt, col) => {
+const fl = (e, txt, col, hue) => {
   const p = e.currentTarget.closest(".pane"), q = ptIn(e, p), s = document.createElement("span");
-  s.className = "fl"; s.textContent = txt; s.style.cssText = "left:" + q.x + "px;top:" + q.y + "px;color:" + col;
-  p.append(s); setTimeout(() => s.remove(), 900);
+  s.className = hue == null ? "fl" : "fl x"; if (hue != null) s.style.setProperty("--h", hue); s.textContent = txt; s.style.cssText = "left:" + q.x + "px;top:" + q.y + "px;color:" + col;
+  if (FLN >= 10) return;                               // plafond de flottants simultanés (rafale de clics après un lag = pas d'explosion de nœuds)
+  FLN++; p.append(s); setTimeout(() => { s.remove(); FLN--; }, 900);
 };
+let FLN = 0, lastDenyV = 0, stkOn = false;
+function initSticky() {                                // compteurs collants : en-tête visible = rien ne change ; sinon Éther (Voile à l'écran) et Sagesse (Grimoire ou Amphithéâtre à l'écran)
+  if (!("IntersectionObserver" in window)) return;
+  const vis = {}, stk = $("stk"), E = $("stkE"), G = $("stkS");
+  const upd = () => {
+    const head = !!vis.res, e = !head && !!vis.voile, s = !head && !!(vis.grim || vis.amphi);
+    stkOn = e || s; stk.classList.toggle("on", stkOn); E.classList.toggle("off", !e); G.classList.toggle("off", !s);
+    if (stkOn) { $("eth2").textContent = $("eth").textContent; $("sg2").textContent = $("sg").textContent; }
+  };
+  const io = new IntersectionObserver(es => { es.forEach(x => { vis[x.target.dataset.k] = x.isIntersecting; }); upd(); }, { threshold: 0, rootMargin: "-56px 0px 0px 0px" });
+  [[".res", "res"], [".pane.voile", "voile"], [".pane.grimoire", "grim"], [".pane.amphi", "amphi"]].forEach(([q, k]) => { const el = document.querySelector(q); if (el) { el.dataset.k = k; io.observe(el); } });
+}
 
-let nx = Math.random();                                // tirage de la prochaine page (Augure l'affiche)
+let nx = Math.random(), nx2 = Math.random();          // tirages des 2 prochaines pages (Augure en affiche 1, ou 2 pour l'école de Divination)
 const kk = c => Math.min(10, c.rare * M("rare", 1)), typ = (r, c) => { const k = kk(c); return r < PG.gold.p * k ? "gold" : r < (PG.gold.p + PG.red.p) * k ? "red" : null; };
 const px = k => k === "red" ? M("redX", 4) : PG[k].x;
 const pageX = () => S.g && S.g.t !== "norm" ? px(S.g.t) : 1;       // ×Sagesse tant que la page spéciale est en lecture
@@ -266,7 +324,7 @@ const pageX = () => S.g && S.g.t !== "norm" ? px(S.g.t) : 1;       // ×Sagesse 
 // Pages = paliers de lecture : la Sagesse gagnée remplit la jauge ; page pleine → page suivante tirée (normale/spéciale).
 // Pool = 3 + (flux Sg + 3 clics/s) × T, T = 2 s (début) → 12 s (≈ page 25). Page spéciale : pool × multiplicateur × durée.
 function nextPage(user) {
-  const c = Passives.calc(), G = S.g, r = nx; nx = Math.random();
+  const c = Passives.calc(), G = S.g, r = nx; nx = nx2; nx2 = Math.random();
   const t = Spells.force() ? (r < .2 ? "gold" : "red") : typ(r, c);
   const T = Math.min(12, 2 + .4 * G.n), farm = c.sgPS + 3 * c.pageClick;
   let need = 3 + farm * T; if (t) need *= px(t) * (1 + M("buffDur", 0) / 20);
@@ -274,8 +332,8 @@ function nextPage(user) {
   if (t && user) sfx(t);                               // son UNIQUEMENT si le joueur est à l'origine
 }
 function gainSg(a, user) {
-  S.sg += a; const G = S.g; G.got += a; let k = 0;
-  while (G.got >= G.need && k++ < 50) { const left = G.got - G.need; G.n++; nextPage(user); G.got = left; }
+  S.sg += a; Stats.add("sg", a); const G = S.g; G.got += a; let k = 0;
+  while (G.got >= G.need && k++ < 50) { const left = G.got - G.need; G.n++; Stats.add("pg", 1); if (G.t === "gold") Stats.add("pgG", 1); else if (G.t === "red") Stats.add("pgR", 1); nextPage(user); G.got = left; }
   if (k >= 50) G.got = 0; if (k) turnPage(user);
 }
 
@@ -304,8 +362,11 @@ function initVeil() {
   const H = Array.from({ length: VR }, () => mk(net, "path")), V = Array.from({ length: VC }, () => mk(net, "path"));
   const K = VP.filter(p => p.i % 2 === 0 && p.j % 2 === 0 && p.j > 0).map(p => { const c = mk(kn, "circle"); c.setAttribute("r", 1.8); return [p, c]; });
   const f1 = n => n.toFixed(1), sm = a => { let d = "M" + f1(a[0][0]) + " " + f1(a[0][1]); for (let k = 1; k < a.length - 1; k++) d += "Q" + f1(a[k][0]) + " " + f1(a[k][1]) + " " + f1((a[k][0] + a[k + 1][0]) / 2) + " " + f1((a[k][1] + a[k + 1][1]) / 2); const z = a[a.length - 1]; return d + "L" + f1(z[0]) + " " + f1(z[1]); };
+  // PERF : pas d'animation si le Voile est hors écran ; 30 images/s au tactile (150 nœuds + 25 tracés SVG recalculés à chaque image)
+  let seen = true, lastT = 0; const COARSE = matchMedia("(pointer:coarse)").matches, STEP = COARSE ? 33 : 0;
+  if ("IntersectionObserver" in window) new IntersectionObserver(es => { seen = es[es.length - 1].isIntersecting; }).observe($("veilSvg"));
   const frame = t => {
-    requestAnimationFrame(frame); if (document.hidden) return;
+    requestAnimationFrame(frame); if (document.hidden || !seen || t - lastT < STEP) return; lastT = t;
     while (RP.length && t - RP[0].t > 3500) RP.shift();
     const w = VP.map(p => pos(p, t));
     H.forEach((e, j) => e.setAttribute("d", sm(w.slice(j * VC, j * VC + VC))));
@@ -321,10 +382,11 @@ function initCursor() {                                // l'Orbe suit la souris 
 }
 
 function clickV(e) {
-  const n = Date.now(); if (n < hot) { sfx("deny"); ripple(e, .25); return; }      // voile rigide pendant la surchauffe
-  heat += 10; const over = heat >= 100; if (over) { hotMs = M("cps", CPS_PALIERS[0]) * 1000; hot = n + hotMs; }   // surchauffe : pause = limite en secondes (5 cps → 5 s · 10 → 10 s · 15 → 15 s)
-  const m = Spells.onClick(), g = Passives.calc().clickV * M("click", 1) * m; S.eth += g;
-  sfx(over ? "rumble" : "zap"); ripple(e, over ? 1.8 : m > 1 ? 1.5 : 1); fl(e, "+" + fE(g), "#a78bfa");
+  const n = Date.now(); if (n < hot) { if (n - lastDenyV > 250) { lastDenyV = n; sfx("deny"); ripple(e, .25); } return; }      // voile rigide pendant la surchauffe
+  Stats.click("V"); if (!Spells.immune()) heat += 10; const over = heat >= Fx.cap(M("cps", CPS_PALIERS[0])); if (over) { Stats.add("ovV", 1); hotMs = M("cps", CPS_PALIERS[0]) * 1000 * M("pause", 1); hot = n + hotMs; }   // surchauffe : pause = limite en secondes (5 cps → 5 s · 10 → 10 s · 15 → 15 s)
+  const m = Spells.onClick(), g = Passives.calc().clickV * M("click", 1) * m; S.eth += g; Stats.add("eth", g);
+  { const ch = M("chain", 0); if (ch > 0) { const g2 = g * ch; S.eth += g2; Stats.add("eth", g2); Stats.add("imp", ch); } }          // Chaîne d'Éclairs : impulsions supplémentaires
+  sfx(over ? "rumble" : "zap"); ripple(e, over ? 1.8 : m > 1 ? 1.5 : 1); fl(e, "+" + fE(g), "#a78bfa", Hud.tint("V", n));
   if (m > 1) critFx(e, "ill", "CRITIQUE ×" + m);        // Image Miroir : glyphe d'Illusion
 }
 // ---- Grimoire : double page · glyphes révélés par la jauge · page 3D · runes envolées · pages Nécrotique/Dorée · curseur Plume ----
@@ -384,14 +446,20 @@ function critFx(e, k, txt) {
   el.innerHTML = Spells.glyph(k, 54) + "<b>" + txt + "</b>"; pt.p.append(el); setTimeout(() => el.remove(), 900);
 }
 
+// enc4 « Obéissance » : page doublée — purement cosmétique (l'effet reste un ×1,2/×1,3 constant, aucun tirage) : une seconde page se détache du Grimoire à chaque clic
+function pageDbl() {
+  if (!Spells.hudState(Date.now()).eq.includes("enc4") || matchMedia("(prefers-reduced-motion:reduce)").matches) return;
+  const p = document.querySelector(".pane.grimoire"), el = document.createElement("i"); if (!p || p.querySelectorAll(".pgd").length >= 3) return;
+  el.className = "pgd"; el.style.setProperty("--r", (Math.random() * 16 - 8).toFixed(1) + "deg"); p.append(el); setTimeout(() => el.remove(), 700);
+}
 let heatG = 0, hotG = 0, hotGMs = 10000, lastDenyG = 0;
 function clickG(e) {
   const nG = Date.now();
   if (nG < hotG) { if (nG - lastDenyG > 500) { lastDenyG = nG; sfx("deny"); } return; }       // Grimoire verrouillé pendant le chaos
-  heatG += 10;
-  if (heatG >= 100) { hotGMs = CPS_GRIMOIRE * 1000; hotG = nG + hotGMs; startChaos(); }       // trop de clics/s : chaos (pause = limite en secondes)
-  const c = Passives.calc(), pt = S.g.t, g = c.pageClick * pageX() * M("sg", 1);
-  Spells.touch(); clkPt = paneXY(e); gainSg(g, true); sfx("paper"); fl(e, "+" + fN(g) + " Sg", pt === "gold" ? "#d4af37" : pt === "red" ? "#e11d48" : "#f5d98a");
+  Stats.click("G"); heatG += 10;
+  if (heatG >= Fx.cap(M("cpsG", CPS_GRIMOIRE))) { Stats.add("ovG", 1); hotGMs = M("cpsG", CPS_GRIMOIRE) * 1000; hotG = nG + hotGMs; startChaos(); }       // trop de clics/s : chaos (pause = limite en secondes)
+  const c = Passives.calc(), pt = S.g.t, g = c.pageClick * pageX() * M("sg", 1) * Spells.onClickG();
+  Spells.touch(); clkPt = paneXY(e); gainSg(g, true); sfx("paper"); fl(e, "+" + fN(g) + " Sg", pt === "gold" ? "#d4af37" : pt === "red" ? "#e11d48" : "#f5d98a", Hud.tint("G", nG)); pageDbl();
 }
 
 // ---- Chaos du Grimoire (anti-autoclic) : le livre noircit, des tentacules sortent des bords ; SVG recalculé à chaque image PENDANT la pause seulement ----
@@ -430,60 +498,141 @@ function tentFrame() {
   tentRaf = (n < hotG || gr > 0) ? requestAnimationFrame(tentFrame) : 0;
 }
 function startChaos() {
+  Stats.add("chaos", 1);
   $("tome").classList.add("chaos"); document.querySelector(".grimoire").classList.add("chaos"); sfx("red");
   cancelAnimationFrame(tentRaf); tentRaf = requestAnimationFrame(tentFrame);
 }
 function endChaos() { $("tome").classList.remove("chaos"); document.querySelector(".grimoire").classList.remove("chaos"); }
 
-function away(sec) {                                   // hors-ligne : timestamps, plafond 8 h (extensible via sorts)
-  sec = Math.min(sec, M("offlineCap", 8) * 3600);
-  const c = Passives.calc(), e = c.ethPS * sec, s = c.sgPS * sec * M("offlineSg", 1);
-  S.eth += e; S.sg += s;
-  const nf = microAdd(fragRate(c.ethPS) * sec * M("fragOff", 1)); if (nf) save();   // micro-fragments hors-ligne (plafond passif/jour inclus)
-  if (e + s > 0) toast("Absence : +" + fE(e) + " · +" + fN(s) + " Sg" + (nf ? " · +" + nf + " fragment(s)" : ""));
+function away(sec) {                                   // hors-ligne : timestamps, plafond 8 h (extensible via sorts) ; calcul PAR TRANCHES (préparation §16 : un sort récemment équipé n'agit qu'après son délai) ; formules pures dans effects.js (testées)
+  Stats.max("offMax", sec); const c = Passives.calc(), raw = sec, total = Math.min(raw, Fx.capH(M) * 3600), loads = Spells.loadsAt(Date.now() - raw * 1e3);
+  const R = Fx.awaySlices(total, loads, (ex, len) => { const MM = Spells.modFor(ex), cc = Passives.calcWith(MM), r = Fx.awayRaw(cc, len, MM); return { eth: r.eth, sg: r.sg, burn: r.burn, mf: keysPerDay(cc.ethPS) * 5 * 100 / 86400 * MM("frag", 1) * r.micro, pg: cc.pagesPS * len }; });
+  const a = { sec: total, eth: R.eth || 0, sg: R.sg || 0, burn: R.burn || 0 };
+  S.eth += a.eth; S.sg += a.sg; Stats.add("eth", a.eth); Stats.add("sg", a.sg); Stats.add("off", a.sec); Stats.add("offN", 1); Stats.add("offEth", a.eth); Stats.add("offSg", a.sg);
+  const nf = microAdd(R.mf || 0); if (nf) { Stats.add("frP", nf); Stats.add("offFr", nf); save(); }   // micro-fragments hors-ligne (plafond passif/jour inclus)
+  const nowT = Date.now(), done = []; if (S.sp && S.sp.course && S.sp.course.end <= nowT) done.push("Cours terminé : " + Spells.byId[S.sp.course.id].n); if (S.sp && S.sp.exam && S.sp.exam.end <= nowT) done.push("Examen du rang " + S.sp.exam.n + " terminé");
+  window.AWAYR = { raw, sec: a.sec, eth: a.eth, sg: a.sg, burn: a.burn, pages: R.pg || 0, nf, mulE: M("ether", 1), offE: M("offlineEth", 1), offS: M("offlineSg", 1), done, idle: Spells.idleNames(), load: loads.map(l => ({ n: Spells.byIdN(l.id), m: Math.min(l.delay, total) })).filter(x => x.m > 0).map(x => x.n + " (−" + Math.round(x.m / 60) + " min)") };   // bilan détaillé (clicker/hud.js)
+  if (raw < 60 && a.eth + a.sg > 0) toast("Absence : +" + fE(a.eth) + " · +" + fN(a.sg) + " Sg" + (nf ? " · +" + nf + " fragment(s)" : ""));
 }
 
 function tick() {
   const n = Date.now(), dt = (n - last) / 1e3; last = n;
   if (dt > 5) { away(dt); return; }                    // onglet endormi
-  const c = Passives.calc(); S.eth += c.ethPS * dt;
+  const c = Passives.calc(); S.eth += c.ethPS * dt; Stats.add("eth", c.ethPS * dt); Stats.add("imp", c.impPS * dt); Stats.tick(dt, Spells.active(), c.ethPS, c.sgPS); statT(dt);
   if (c.sgPS > 0) gainSg(c.sgPS * dt * pageX(), false);             // lecture automatique : silencieuse
   fragTick(dt, c);
-  if (n < hotG) heatG = (hotG - n) / hotGMs * 100; else { if (hotG) { hotG = 0; heatG = 0; endChaos(); } heatG = Math.max(0, heatG - CPS_GRIMOIRE * 10 * dt); }
-  const ccr = Math.round((n < hotG ? 1 : Math.max(0, (heatG - 35) / 65)) * 20) / 20; if (ccr !== lastCor) { lastCor = ccr; $("tome").style.setProperty("--cor", ccr); }   // encre d'avertissement
-  if (n < hot) heat = (hot - n) / hotMs * 100; else { if (hot) { hot = 0; heat = 0; } heat = Math.max(0, heat - M("cps", CPS_PALIERS[0]) * 10 * dt); }
+  const capG = Fx.cap(M("cpsG", CPS_GRIMOIRE)), capV = Fx.cap(M("cps", CPS_PALIERS[0]));                       // capacités (option A §5.1)
+  if (n < hotG) heatG = (hotG - n) / hotGMs * capG; else { if (hotG) { hotG = 0; heatG = 0; endChaos(); } heatG = Math.max(0, heatG - M("cpsG", CPS_GRIMOIRE) * 10 * dt); }
+  const ccr = Math.round((n < hotG ? 1 : Math.max(0, (heatG / capG * 100 - 35) / 65)) * 20) / 20; if (ccr !== lastCor) { lastCor = ccr; $("tome").style.setProperty("--cor", ccr); }   // encre d'avertissement
+  if (n < hot) heat = (hot - n) / hotMs * capV; else { if (hot) { hot = 0; heat = 0; } heat = Math.max(0, heat - M("cps", CPS_PALIERS[0]) * 10 * dt); }
 
-  $("eth").textContent = fE(S.eth); $("sg").textContent = fN(S.sg);
+  { const eh = fEh(S.eth); if (eh !== lastEh) { lastEh = eh; $("eth").innerHTML = eh; $("eth2").innerHTML = eh; } }
+  $("sg").textContent = fN(S.sg);
+  if (stkOn) $("sg2").textContent = $("sg").textContent;
   $("ethps").textContent = "+" + fE(c.ethPS) + "/s"; $("sgps").textContent = "+" + fN(c.sgPS) + " Sg/s";
-  $("heat").style.width = Math.min(100, heat) + "%"; $("heatBox").classList.toggle("hot", n < hot); $("orb").classList.toggle("hot", n < hot); document.body.classList.toggle("hot", n < hot);
-  $("heatTxt").textContent = n < hot ? "Surchauffe — canalisation en pause " + Math.ceil((hot - n) / 1e3) + " s" : "Canalisation stable"; $("heatTxt").classList.toggle("red", n < hot);
+  $("heat").style.width = Math.min(100, heat / capV * 100) + "%"; $("heatBox").classList.toggle("hot", n < hot); $("orb").classList.toggle("hot", n < hot); document.body.classList.toggle("hot", n < hot);
+  const warmV = n >= hot && heat / capV >= .7;                                            // pastille d'avertissement à 70 % (comme le Grimoire)
+  $("heatTxt").textContent = n < hot ? "Surchauffe — canalisation en pause " + Math.ceil((hot - n) / 1e3) + " s" : warmV ? "Canalisation instable…" : "Canalisation stable"; $("heatTxt").classList.toggle("red", n < hot || warmV);
   $("heatLim").textContent = "Limite : " + M("cps", CPS_PALIERS[0]) + " clics/s avant surchauffe";
   const G = S.g, pt = G.t;
   $("buff").textContent = "Page " + (G.n + 1) + (pt === "norm" ? "" : " · " + PG[pt].n + " ×" + px(pt));
   $("buff").className = "buff" + (pt === "norm" ? "" : " " + pt);
   if (n < hotG) { $("buff").textContent = "Le Grimoire se débat — " + Math.ceil((hotG - n) / 1e3) + " s"; $("buff").className = "buff red"; }
-  else if (heatG >= 70) { $("buff").textContent = "Encre instable…"; $("buff").className = "buff red"; }
+  else if (heatG / capG >= .7) { $("buff").textContent = "Encre instable…"; $("buff").className = "buff red"; }
   $("pgFill").style.width = Math.min(100, G.got / G.need * 100) + "%"; $("pgbar").className = "pgbar " + pt;
   $("pgTxt").textContent = fN(G.got) + " / " + fN(G.need) + " Runes décryptées";
   const tm = $("tome"); tm.classList.toggle("red", pt === "red"); tm.classList.toggle("gold", pt === "gold"); reveal(Math.min(1, G.got / G.need));
   Spells.tick(dt, n);
-  $("hintG").textContent = Spells.has("div1") ? "Augure : prochaine page " + ({ gold: "Dorée", red: "Nécrotique" }[Spells.forced() ? (nx < .2 ? "gold" : "red") : typ(nx, c)] || "commune") : "";
+  { const na = Spells.augure(), nm = (r, i) => ({ gold: "Dorée", red: "Nécrotique" }[Spells.forced() >= i + 1 ? (r < .2 ? "gold" : "red") : typ(r, c)] || "commune"); $("hintG").textContent = na ? "Augure : " + (na > 1 ? "prochaines pages " + nm(nx, 0) + " · " + nm(nx2, 1) : "prochaine page " + nm(nx, 0)) : ""; }
   Passives.update();
 }
 
+// ---- Valeur complète au toucher / survol (v2.a3.5) : un appui bref sur un compteur ouvre une bulle (valeur exacte, abrégée, scientifique) ; 4 s ou appui suivant = fermée ----
+function initNumTip() {
+  const tip = $("numtip"), SEL = "#eth,#sg,#eth2,#sg2,#ethps,#sgps,#acW";
+  const G = { eth: () => fFull(S.eth, "E"), eth2: () => fFull(S.eth, "E"), sg: () => fFull(S.sg, "S"), sg2: () => fFull(S.sg, "S"), acW: () => fFull(S.sg, "S"), ethps: () => fFull(Passives.calc().ethPS, "E", 1), sgps: () => fFull(Passives.calc().sgPS, "S", 1) };
+  let tm = 0, cur = null; const hit = t => t && t.closest && t.closest(SEL), hide = () => { clearTimeout(tm); tip.classList.remove("on"); cur = null; };
+  document.addEventListener("pointerdown", e => { if (!hit(e.target)) hide(); }, true);
+  document.addEventListener("click", e => {
+    const el = hit(e.target); if (!el) return; if (cur === el) return hide();
+    cur = el; tip.textContent = G[el.id](); tip.classList.add("on"); const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px"; tip.style.top = (r.top - h - 10 < 8 ? r.bottom + 10 : r.top - h - 10) + "px";
+    clearTimeout(tm); tm = setTimeout(hide, 4000);
+  });
+  document.addEventListener("mouseover", e => { const el = hit(e.target); if (el) el.title = G[el.id]().replace(/\n/g, " · "); });   // PC : info-bulle native
+  addEventListener("keydown", e => { if (e.key === "Escape") hide(); });
+}
+// ---- Lexique (onglet de la fenêtre « ? ») : définitions des mots du jeu (Examen / Spécialisation viendront avec la refonte des sorts) ----
+const LEX = [
+  ["Clic", "Appui physique sur le Voile ou le Grimoire. Seuls les clics font chauffer : au-delà de la limite de clics par seconde, c'est la surchauffe."],
+  ["Impulsion", "Clic automatique (Pylône, Familier, certains sorts). Une impulsion vaut un clic, mais ne chauffe pas."],
+  ["Effort", "Tout appui qui compte pour tes fragments : clic, sort lancé, achat, page… 5 minutes d'effort = 1 fragment (9 par jour au plus)."],
+  ["Action", "Lancer d'un sort actif. Changer ton équipement juste après une action déclenche la Taxe."],
+  ["Éther", "Ressource du Voile, en volume : nL, µL, mL, L, kL, ML… Le Voile et ses bâtiments en produisent."],
+  ["Sagesse", "Ressource du Grimoire. Elle paie les cours. Grands nombres : K (mille), M (million), Md (milliard), Bn (billion), Bi (billiard), T (trillion)."],
+  ["Page", "Le Grimoire se lit page après page. La Page Dorée multiplie la Sagesse par 12 (8 s), la Page Nécrotique par 4 (10 s)."],
+  ["Surchauffe", "Trop de clics par seconde et le Voile se bloque : pause égale à la limite en secondes. Le Grimoire, lui, sombre dans le chaos."],
+  ["Taxe", "Prix d'un changement de sorts fait juste après un effort : seuls les sorts retirés ou ajoutés comptent, et plus leur rang est haut plus c'est cher. Moins de 15 s après ton dernier effort : plein tarif ; entre 15 et 45 s : demi-tarif ; au-delà : gratuit. Tu paies en Éther ET Sagesse, ou tu attends (sorts actifs bloqués)."],
+  ["Cours", "Apprendre un sort coûte de la Sagesse et du temps réel. Le cours continue même quand tu es absent."],
+  ["École", "Une des 8 écoles de magie. Chacune compte un sort par rang."],
+  ["Spécialité", "L'école que tu choisis, une fois pour toutes, au premier examen : ses cours coûtent 25 % de moins et durent 25 % de moins, et chacun de ses sorts est renforcé. Ce choix est définitif."],
+  ["Rang", "Ton niveau d'avancement à l'Académie des Arcanes. Tu peux apprendre les sorts jusqu'à ton rang ; le suivant s'ouvre en réussissant l'examen."],
+  ["Examen", "Épreuve de l'Académie qui ouvre le rang suivant : apprends les 8 sorts du rang, remplis les conditions, paie les frais et patiente (ça continue hors ligne)."],
+  ["Emplacement", "Une case de la barre de sorts, sous le Voile ou sous le Grimoire. Tu en as autant que ton rang ; le sort qui l'occupe agit."],
+  ["Deck", "Ensemble de sorts nommé, à équiper d'un coup (8 decks au maximum)."],
+  ["Passif / Actif", "Un sort passif agit en permanence tant qu'il est équipé. Un sort actif se lance au toucher, puis se recharge."],
+  ["Recharge", "Temps d'attente avant de relancer un sort actif. L'ombre qui tourne sur la case en donne l'avancement."],
+  ["Fragment", "5 fragments = 1 clé du Coffre. L'effort en donne, et le flux passif d'Éther distille aussi des micro-fragments."],
+  ["Hors ligne", "Quand tu es absent, tes bâtiments continuent de produire, dans la limite de 8 heures."]
+];
+// Mots clés soulignés en pointillé dans les descriptions de sorts : un appui ouvre une mini-bulle de définition (§14)
+const KW = [[/impulsions?/, "Impulsion"], [/effort/, "Effort"], [/taxe(?: d'adaptation)?/, "Taxe"], [/surchauffe/, "Surchauffe"], [/page (?:dorée|nécrotique)/, "Page"], [/hors ligne/, "Hors ligne"], [/recharge/, "Recharge"]];
+const KWRE = new RegExp("(?<![\p{L}])(" + KW.map(k => k[0].source).join("|") + ")(?![\p{L}])", "giu");
+window.Lex = {
+  mark: t => String(t).replace(KWRE, w => { const k = KW.find(x => new RegExp("^(?:" + x[0].source + ")$", "iu").test(w)); return k ? "<u class='kw' data-k='" + k[1] + "' tabindex='0'>" + w + "</u>" : w; }),
+  open: el => {
+    const d = LEX.find(x => x[0] === el.dataset.k); if (!d) return; let b = $("kwTip");
+    if (!b) { b = document.createElement("div"); b.id = "kwTip"; b.setAttribute("role", "tooltip"); document.body.append(b); }
+    b.innerHTML = "<b>" + d[0] + "</b><span>" + d[1] + "</span>"; b.classList.add("on"); const r = el.getBoundingClientRect(), w = Math.min(280, innerWidth - 24);
+    b.style.width = w + "px"; b.style.left = Math.max(12, Math.min(innerWidth - w - 12, r.left + r.width / 2 - w / 2)) + "px"; b.style.top = "0px";
+    const h = b.offsetHeight, below = r.bottom + 8 + h < innerHeight; b.style.top = (below ? r.bottom + 8 : Math.max(8, r.top - h - 8)) + "px";
+  },
+  close: () => { const b = $("kwTip"); if (b) b.classList.remove("on"); }
+};
+document.addEventListener("click", e => { const k = e.target.closest && e.target.closest(".kw"); if (k) { e.preventDefault(); e.stopPropagation(); Lex.open(k); } else Lex.close(); }, true);
+addEventListener("scroll", () => Lex.close(), true);
+function introTab(t) {
+  const lex = t === "L"; $("introHome").hidden = lex; $("introLex").hidden = !lex; $("itA").setAttribute("aria-selected", String(!lex)); $("itL").setAttribute("aria-selected", String(lex));
+  $("introGo").textContent = lex ? "Fermer" : "Commencer l'aventure"; $("introLex").scrollTop = 0;
+}
+function initLex() {
+  $("introLex").innerHTML = LEX.map(([t, d], i) => "<div class='ir lx'><i class='lxm' style='--h:" + [45, 265, 190][i % 3] + "'>" + t[0] + "</i><div><b>" + t + "</b><small>" + d + "</small></div></div>").join("");
+  $("itA").onclick = () => introTab("A"); $("itL").onclick = () => introTab("L");
+}
+
 addEventListener("DOMContentLoaded", () => {
-  const e = (Date.now() - S.seen) / 1e3; if (e > 10) away(e);
+  Stats.add("sess", 1); const e = (Date.now() - S.seen) / 1e3; if (e > 10) away(e);
   Passives.build($("bV"), "V"); Passives.build($("bG"), "G"); Spells.init();
   S.g = S.g || { n: 0, t: "norm", need: 0, got: 0 }; if (!(S.g.need > 0)) nextPage(false);
-  $("orb").onclick = clickV; $("tome").onclick = clickG; initVeil(); initCursor(); initBook(); initKey(); initStars(); initTent();
+  $("orb").onclick = clickV; $("tome").onclick = clickG; initVeil(); initCursor(); initBook(); initKey(); initStars(); initTent(); initSticky(); initNumTip(); initLex();
   const snd = $("snd"), updSnd = () => { snd.classList.toggle("off", !SOUND); snd.title = "Sons : " + (SOUND ? "activés" : "coupés"); snd.setAttribute("aria-pressed", String(SOUND)); };
   updSnd(); snd.onclick = () => { const p = readPrefs(); p.sound = !SOUND; try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch (e) {} SOUND = p.sound; updSnd(); if (SOUND) sfx("chime"); };
   addEventListener("storage", ev => { if (ev.key === PREFS_KEY) { SOUND = readPrefs().sound !== false; updSnd(); } });
   // Fenêtre d'accueil : s'affiche tant que « Ne plus afficher » n'est pas coché (S.introSeen, synchronisé avec le compte) ; bouton « ? » pour la relire
-  const showIntro = () => { $("introNo").checked = !!S.introSeen; $("intro").hidden = false; $("introGo").focus(); };
+  const showIntro = () => { introTab("A"); $("introNo").checked = !!S.introSeen; $("intro").hidden = false; $("introGo").focus(); };
   const closeIntro = () => { S.introSeen = $("introNo").checked; save(); cloudSave(true); $("intro").hidden = true; };
   $("introGo").onclick = closeIntro; $("help").onclick = showIntro; addEventListener("keydown", ev => { if (ev.key === "Escape" && !$("intro").hidden) closeIntro(); });
-  if (!S.introSeen) setTimeout(showIntro, 500);
+  // La célébration en attente (pli de l'Académie) s'affiche EN PREMIER ; l'accueil vient ensuite.
+  setTimeout(() => { if (SP_MIGRATED) { toast("Apprentissage des sorts remis à zéro — Sagesse, Éther et bâtiments conservés"); save(); cloudSave(true); } Academy.setAfter(() => Hud.showAway(() => { if (!S.introSeen) setTimeout(showIntro, 300); })); Academy.celebrate(); }, 400);
+  // EFFORT : tout appui sur la page (achats, sorts, decks, onglets…) compte, sauf aide/son/retour. Capture + passif = aucun coût perceptible.
+  addEventListener("pointerdown", ev => { const t = ev.target; if (!t || !t.closest || t.closest("#intro,#help,#snd,a.back,#eth,#sg,#eth2,#sg2,#ethps,#sgps,#numtip,#acW")) return; const n = Date.now(); if ((t.closest("#orb") && n < hot) || (t.closest("#tome") && n < hotG)) return; Spells.effort(); }, { capture: true, passive: true });   // (pas d'effort crédité pendant une pause de surchauffe)
+  // Retour natif (◁) : ferme la fenêtre du dessus (nav.js) — mêmes actions que leurs boutons de fermeture
+  if (typeof Nav !== "undefined") {
+    Nav.add("intro", { open: () => !$("intro").hidden, close: closeIntro });
+    Nav.add("decks", { open: () => !$("dk").hidden, close: () => { $("dk").hidden = true; } });
+    Nav.add("pick", { open: () => !$("pick").hidden, close: () => $("pclose").click() });
+    Nav.add("gate", { open: () => !$("gate").hidden, close: () => { $("gate").hidden = true; } });
+  }
   setInterval(tick, 100); setInterval(save, 5000); setInterval(() => !document.hidden && cloudSave(), 6e4);
   if (window.auth && window.onAuthStateChanged) window.onAuthStateChanged(window.auth, u => u && cloudLoad(u));
   addEventListener("pagehide", () => { save(); cloudSave(true); }); document.addEventListener("visibilitychange", () => { if (document.hidden) { save(); cloudSave(true); } });

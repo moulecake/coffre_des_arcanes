@@ -7,11 +7,37 @@
 // ============================================================
 const PATCHNOTES = [
   {
+    v: '2.3.0', name: 'L’Académie des Arcanes', date: '2026-11-27',
+    gift: 'Cadeau de mise à jour : 3 clés offertes !',
+    sections: [
+      { t: '🎁 Nouveautés', items: [
+        '!!**Remise à zéro du Grimoire** : ta progression du Clicker (Éther, Sagesse, bâtiments, sorts) repart de zéro pour faire place à une nouvelle version corrigée, améliorée et rééquilibrée. Ton inventaire du Coffre, tes clés et tes fragments sont conservés.!!',
+        '**L’Académie des Arcanes** : 8 écoles de magie, des examens du rang I au rang V, une spécialité puis une seconde école, un diplôme pour chaque réussite.',
+        '**40 sorts** : passifs et actifs, jusqu’à 5 emplacements par panneau, decks nommés avec résumé et carte détaillée de chaque sort, recherche et filtres.',
+        '**Barre de sorts** : rang discret sur chaque case ; un toucher rapide affiche le nom et l’effet du sort. Appui long : verrouiller l’emplacement.',
+        '**Hors ligne** : bilan détaillé à ton retour, préparation des sorts avant de partir, plafond de 12 heures.',
+        '**Lexique** et **Taxe d’adaptation** : touche un mot souligné pour sa définition ; changer ses sorts juste après un effort a un prix.',
+        '**Personnalisation** (Profil) : sceau, couleur et halo du coffre, fond et skins de coffre aux couleurs de ton école, à débloquer à l’Académie.',
+        '**Coffre de l’Artefact** : recycle un artefact en double pour obtenir un coffre spécial et sa clé, ouvert en priorité : 30 % de chance d’un Artefact, sinon un Légendaire et 1 à 5 fragments de clé.',
+        '**Recommencer à zéro** : depuis la fenêtre de spécialité, repars de zéro dans le Clicker si tu veux changer d’école.',
+        '**Classement** : l’école de chaque mage s’affiche à côté de son pseudo.',
+        '**Support** : un bouton du menu ouvre le serveur Discord du Coffre.'
+      ] },
+      { t: '🛠 Améliorations', items: [
+        '**Confort** : bouton retour (◁) natif, installation de l’application, compteurs collants, Top 10 du classement.',
+        '**Surchauffe** revue, raccourcis clavier des sorts (1-5 / 6-9, 0), effets visuels plus lisibles.',
+        '**Mobile** : bulles d’examens qui ne débordent plus, clés rangées sur plusieurs lignes quand tu en as beaucoup, ascenseurs aux couleurs du jeu.',
+        '**Mentions légales** accessibles depuis le Clicker.',
+        '**Nouvelle icône sur iPhone** : l’iPhone garde l’ancienne icône. Pour voir la nouvelle, supprime l’application de ton écran d’accueil puis réinstalle-la depuis le site (Partager › Sur l’écran d’accueil) : ta progression est conservée.'
+      ] }
+    ]
+  },
+  {
     v: '2.2.0', name: 'L’Éveil du Grimoire', date: '2026-11-18',
     gift: 'Cadeau de mise à jour : 3 clés offertes !',
     sections: [
       { t: '🎁 Nouveautés', items: [
-        '**Le Clicker** (bouton ⚡ GRIMOIRE) : le Voile d’Éther et le Grimoire aux Pages Infinies. Frappe, lis, recrute des serviteurs et rends-toi à l’Amphithéâtre. Le reste, à toi de le découvrir !',
+        '**Le Clicker** (bouton ⚡ GRIMOIRE) : le Voile d’Éther et le Grimoire aux Pages Infinies. Frappe, lis, recrute des serviteurs et rends-toi à l’Académie. Le reste, à toi de le découvrir !',
         '**Fragments de clé** : le Clicker en produit, par ton effort comme tout seul avec le temps. Ils deviennent des clés pour le Coffre, avec une animation quand la clé arrive.',
         '**Notifications** : sois prévenu quand tes clés sont rechargées ou qu’une clé est prête dans le Clicker. Activées par défaut, modifiables dans Menu › Options.',
         '**Options** (Menu) : coupe les sons et les vibrations.',

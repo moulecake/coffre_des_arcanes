@@ -3,24 +3,28 @@ const Passives = (() => {
   const T = [10, 25, 50, 100], tm = n => 2 ** T.filter(t => n >= t).length, own = id => S.b[id] || 0;
   const L = [
     { id: "anc", s: "V", n: "Ancrage Runique",     ic: "⬡", base: 15,   d: "+1 nL/s" },
-    { id: "pyl", s: "V", n: "Pylône de Stase",     ic: "▲", base: 150,  d: "0,5 impulsion/s (= 1 clic)", p: "anc" },
+    { id: "pyl", s: "V", n: "Pylône de Stase",     ic: "▲", base: 150,  d: "0,5 impulsion/s (une impulsion vaut un clic)", p: "anc" },
     { id: "bou", s: "V", n: "Boussole Arcanique",  ic: "◎", base: 1200, d: "+1% micro-critique passif (×5)", p: "pyl" },
     { id: "lut", s: "G", n: "Lutin Scribe",        ic: "✎", base: 20,   d: "0,5 page/s" },
     { id: "bgi", s: "G", n: "Bougie d'Invocation", ic: "♨", base: 120,  d: "+20% Sg par page passive", p: "lut" },
     { id: "hom", s: "G", n: "Homoncule Liseur",    ic: "☿", base: 600,  d: "+5% de pages rares", p: "bgi" }
   ];
   const cost = b => Math.ceil(b.base * 1.15 ** own(b.id) * M(b.s === "G" ? "sgCost" : "ethCost", 1));
-  const calc = () => {
+  let cc = null, ct = 0;                                              // cache de 50 ms : calc() est appelé à chaque clic, tick et mise à jour (7 lectures M() à chaque fois)
+  const calc = () => { const t = performance.now(); if (cc && t - ct < 50) return cc; ct = t; return cc = calc0(); };
+  const calc0 = MM => {                     // MM = fonction de modificateurs (par défaut celle du jeu ; le hors ligne par tranches en fournit d'autres)
+    const M = MM || ((k, d) => Spells.mod(k, d));
     const a = own("anc"), p = own("pyl"), b = own("bou"), l = own("lut"), c = own("bgi"), h = own("hom");
-    const flat = a * tm(a) * M("passive", 1), clickV = 1 + .02 * flat, crit = Math.min(.5, .01 * b * tm(b));
+    const flat = a * tm(a) * M("passive", 1), clickV = 1 + .02 * flat, crit = Math.min(.5, .01 * b * tm(b)), bg = M("bldG", 1);     // bg : spé Transmutation (tra4) étendue à Bougie/Homoncule
     const ethPS = (flat + (p * .5 * tm(p) * M("pylon", 1) + M("famil", 0)) * clickV) * (1 + crit * 4) * M("ether", 1);
-    const pagesPS = l * .5 * tm(l) * M("scribe", 1) + M("pagesFlat", 0), sgPage = 1 + .2 * c * tm(c), sgPS = pagesPS * sgPage * M("sg", 1);
-    return { clickV, ethPS, pagesPS, sgPage, sgPS, pageClick: 1 + .02 * sgPS, rare: (1 + .05 * h) * tm(h) };
+    const lutP = l * .5 * tm(l) * M("scribe", 1), gh = M("ghost", 0), pagesPS = lutP + (gh > 0 ? Math.max(.5, gh * lutP) : 0), sgPage = 1 + .2 * c * tm(c) * bg, sgPS = pagesPS * sgPage * M("sg", 1);   // squelette scribe (nec2) : max(0,5 ; 2 % [4 % en spé] des pages/s des Lutins)
+    const impPS = (p * .5 * tm(p) * M("pylon", 1) + M("famil", 0)) * (1 + crit * 4) * M("ether", 1);   // impulsions/s (stats)
+    return { clickV, ethPS, impPS, pagesPS, sgPage, sgPS, pageClick: 1 + .02 * sgPS, rare: (1 + .05 * h * bg) * tm(h), critMul: 1 + crit * 4 };
   };
   const buy = b => {
     const k = b.s === "G" ? "sg" : "eth", c = cost(b);
     if (S[k] < c) return;
-    S[k] -= c; S.b[b.id] = own(b.id) + 1; save(); update();
+    S[k] -= c; S.b[b.id] = own(b.id) + 1; cc = null; Stats.add("buy", 1); Stats.addIn("bld", b.id, 1); Stats.ms("buy"); save(); update();
   };
   const build = (el, s) => L.filter(b => b.s === s).forEach(b => {
     const d = document.createElement("div");
@@ -33,7 +37,7 @@ const Passives = (() => {
     d.hidden = !(!b.p || own(b.p) > 0 || n > 0);                       // teasing N+1
     d.classList.toggle("can", S[b.s === "G" ? "sg" : "eth"] >= c);
     d.querySelector("em").textContent = "×" + n + (nx ? " · palier " + nx : " · max");
-    d.querySelector(".px").textContent = b.s === "G" ? fN(c) + " Sg" : fE(c);
+    { const px = d.querySelector(".px"), t = b.s === "G" ? fN(c) + " Sg" : fEh(c); if (px.dataset.h !== t) { px.dataset.h = t; px.innerHTML = t; } }
   });
-  return { calc, build, update, L };
+  return { calc, calcWith: M2 => calc0(M2), build, update, L, cost };
 })();

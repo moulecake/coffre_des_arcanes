@@ -6,12 +6,13 @@
 <title>Le Voile & le Grimoire — Coffre des arcanes</title>
 <meta name="theme-color" content="#0b0f19">
 <link rel="icon" href="../favicon.ico" sizes="any">
-<link rel="icon" type="image/png" sizes="32x32" href="../favicon-32x32.png">
-<link rel="icon" type="image/png" sizes="16x16" href="../favicon-16x16.png">
-<link rel="apple-touch-icon" sizes="180x180" href="../apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="../favicon-32x32-v2.3.png">
+<link rel="icon" type="image/png" sizes="16x16" href="../favicon-16x16-v2.3.png">
+<link rel="apple-touch-icon" sizes="180x180" href="../apple-touch-icon-v2.3.png">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <!-- Firebase (même projet que le Coffre : la session Google est partagée) -->
+<script src="../channel.js"></script>
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-app.js";
   import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js";
@@ -19,15 +20,23 @@
   const app = initializeApp({ apiKey: "AIzaSyBkwZIkmAAuYtZpoVokvhZd5MYlTfkLyww", authDomain: "coffre-des-arcanes.firebaseapp.com", projectId: "coffre-des-arcanes",
     storageBucket: "coffre-des-arcanes.firebasestorage.app", messagingSenderId: "905578088250", appId: "1:905578088250:web:38f331566593c3b485f203" });
   window.auth = getAuth(app); window.db = getFirestore(app);
-  window.onAuthStateChanged = onAuthStateChanged; window.doc = doc; window.setDoc = setDoc; window.getDoc = getDoc; window.runTransaction = runTransaction;
+  window.onAuthStateChanged = onAuthStateChanged; window.doc = doc; window.getDoc = getDoc;
+  const FS = CHANNEL.wrapFirestore({ setDoc, runTransaction }); window.setDoc = FS.setDoc; window.runTransaction = FS.runTransaction;   // garde-fou canal : en PTU, aucune écriture hors ptu_*
 </script>
 <!-- Ordre : spells (hooks) > passives (bâtiments) > core (state, boucle) -->
+<script src="../nav.js" defer></script>
+<script src="progress.js" defer></script>
+<script src="effects.js" defer></script>
+<script src="stats.js" defer></script>
 <script src="spells.js" defer></script>
+<script src="academy.js" defer></script>
+<script src="hud.js" defer></script>
 <script src="passives.js" defer></script>
 <script src="core.js" defer></script>
 </head>
 <body>
 <div class="stars" id="stars" aria-hidden="true"></div>
+<div class="ptu-badge" aria-label="Version de test publique" title="Version de test publique (PTU)">PTU</div>
 <header class="top">
   <div class="topl">
   <a class="back" href="../" aria-label="Retour au Coffre" title="Retour au Coffre des Arcanes">
@@ -158,6 +167,7 @@
     <div class="hint" id="heatLim"></div>
     <div class="hint" aria-hidden="true">&nbsp;</div>
     <div class="bar"><div class="slots" id="barV"></div><button class="gear" data-p="V" aria-label="Équiper des sorts">⚙</button></div>
+    <div class="fxrow" id="fxV"></div>
     <div class="blds" id="bV"></div>
   </section>
 
@@ -177,12 +187,13 @@
     <div class="hint" id="pgTxt"></div>
     <div class="hint" id="hintG"></div>
     <div class="bar"><div class="slots" id="barG"></div><button class="gear" data-p="G" aria-label="Équiper des sorts">⚙</button></div>
+    <div class="fxrow" id="fxG"></div>
     <div class="blds" id="bG"></div>
   </section>
 </main>
 <section class="pane amphi">
   <div class="amh">
-    <h2>L'Amphithéâtre</h2>
+    <h2 class="acad-t" aria-label="Académie des Arcanes"><svg class="acad-crest" viewBox="0 0 64 56" aria-hidden="true"><defs><linearGradient id="acg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff1b0"/><stop offset=".55" stop-color="#d4af37"/><stop offset="1" stop-color="#7a5a14"/></linearGradient><linearGradient id="acg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b2a7a"/><stop offset="1" stop-color="#120d2c"/></linearGradient><radialGradient id="acg3" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#e0e7ff"/><stop offset=".45" stop-color="#a78bfa"/><stop offset="1" stop-color="#7c3aed" stop-opacity="0"/></radialGradient></defs><circle class="acad-halo" cx="32" cy="17" r="13" fill="url(#acg3)"/><path d="M6 22L32 7l26 15z" fill="url(#acg2)" stroke="url(#acg1)" stroke-width="1.6" stroke-linejoin="round"/><circle class="acad-eye" cx="32" cy="17" r="3.2" fill="#fff1b0"/><path d="M8 24h48v3H8z" fill="url(#acg1)"/><g fill="url(#acg2)" stroke="url(#acg1)" stroke-width="1.2"><rect x="11" y="28" width="6" height="18" rx="1"/><rect x="23" y="28" width="6" height="18" rx="1"/><rect x="35" y="28" width="6" height="18" rx="1"/><rect x="47" y="28" width="6" height="18" rx="1"/></g><path d="M5 47h54v3.5H5zM2 51h60v3H2z" fill="url(#acg1)"/><path d="M12 25.6h40" stroke="#fff" stroke-opacity=".5" stroke-width=".7"/></svg><span class="acad-w"><small>L'</small>Académie<em>des Arcanes</em></span></h2>
     <button class="dkbtn" id="dkopen" title="Créer et gérer vos decks de sorts" aria-label="Decks de sorts">
       <svg class="dk-ic" viewBox="0 0 56 44" aria-hidden="true">
         <defs>
@@ -197,9 +208,9 @@
       <span class="dk-t"><small>Forger</small><b>Mes Decks</b></span>
     </button>
   </div>
-  <div class="tabs" id="tabs"></div>
-  <div class="hint" id="course"></div>
-  <div class="blds" id="lessons"></div>
+  <div id="acTop"></div>
+  <div class="ac-gridw"><table class="ac-gr" id="acGr"></table></div>
+  <div class="ac-dt" id="acDt"></div>
 </section>
 <div id="intro" hidden><div class="pbox intro" role="dialog" aria-modal="true" aria-labelledby="introT">
   <svg class="intro-emb" viewBox="0 0 120 56" aria-hidden="true"><defs><linearGradient id="ieg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#38bdf8"/></linearGradient><linearGradient id="ieb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff1b0"/><stop offset="1" stop-color="#b8892a"/></linearGradient></defs>
@@ -208,33 +219,55 @@
     <path d="M68 22h8M68 27h8M68 32h6M88 22h8M88 27h8M88 32h6" stroke="#8a5a14" stroke-width="1.2" stroke-linecap="round"/><path d="M52 24l4-4 4 4-4 4z" fill="#f5d98a"/></svg>
   <h3 id="introT">Bienvenue, apprenti mage</h3>
   <p class="intro-sub">Quelques repères pour commencer. Le reste, c'est à toi de le découvrir.</p>
-  <div class="intro-list">
+  <div class="itabs" role="tablist"><button type="button" role="tab" id="itA" aria-selected="true">Accueil</button><button type="button" role="tab" id="itL" aria-selected="false">Lexique</button></div>
+  <div class="intro-list" id="introHome">
     <div class="ir"><svg viewBox="0 0 32 32"><path d="M3 8c8-4 18-4 26 0M3 15c8-4 18-4 26 0M3 22c8-4 18-4 26 0M9 5v20M16 4v21M23 5v20" fill="none" stroke="#a78bfa" stroke-width="1.4" stroke-linecap="round"/><circle cx="16" cy="15" r="2.4" fill="#38bdf8"/></svg><div><b>Le Voile d'Éther</b><small>Frappe-le pour en tirer de l'Éther. Ne le brusque pas trop : il n'aime pas qu'on s'emballe.</small></div></div>
     <div class="ir"><svg viewBox="0 0 32 32"><path d="M3 9c5-3 9-3 13 0v17c-4-3-8-3-13 0z" fill="#f5d98a" stroke="#8a6a1d" stroke-width="1.2"/><path d="M16 9c4-3 8-3 13 0v17c-5-3-9-3-13 0z" fill="#ecd9a8" stroke="#8a6a1d" stroke-width="1.2"/></svg><div><b>Le Grimoire</b><small>Lis ses pages pour récolter de la Sagesse. Certaines pages sont… particulières.</small></div></div>
     <div class="ir"><svg viewBox="0 0 32 32"><circle cx="16" cy="10" r="4.4" fill="none" stroke="#f5d98a" stroke-width="1.6"/><path d="M7 26c1-6 4-8 9-8s8 2 9 8" fill="none" stroke="#f5d98a" stroke-width="1.6" stroke-linecap="round"/><path d="M26 6l1.4 3 3 1.4-3 1.4L26 15l-1.4-3.2-3-1.4 3-1.4z" fill="#a78bfa"/></svg><div><b>Des serviteurs</b><small>Ce que tu récoltes peut recruter de l'aide, qui travaille à ta place, même un peu quand tu es absent.</small></div></div>
     <div class="ir"><svg viewBox="0 0 32 32"><circle cx="16" cy="24" r="6.4" fill="#e8c04a" stroke="#6b4a10" stroke-width="1"/><circle cx="16" cy="24" r="2.8" fill="#e11d48"/><rect x="13.6" y="3" width="4.8" height="17" rx="1.6" fill="#e8c04a" stroke="#6b4a10" stroke-width="1"/><rect x="18" y="4" width="6" height="3.6" rx=".8" fill="#e8c04a" stroke="#6b4a10" stroke-width=".8"/><rect x="18" y="10" width="4.4" height="3" rx=".8" fill="#e8c04a" stroke="#6b4a10" stroke-width=".8"/></svg><div><b>Des fragments de clé</b><small>À force de pratique, des fragments se forment. Réunis-les : ils ouvrent des coffres sur la page du Coffre des Arcanes.</small></div></div>
     <div class="ir"><svg viewBox="0 0 32 32"><path d="M3 12L16 4l13 8z" fill="#c4b5fd" stroke="#6d5bd0" stroke-width="1.2" stroke-linejoin="round"/><path d="M6 14h4v10H6zM14 14h4v10h-4zM22 14h4v10h-4zM3 26h26" fill="rgba(196,181,253,.35)" stroke="#6d5bd0" stroke-width="1.2" stroke-linejoin="round"/></svg><div><b>L'Amphithéâtre</b><small>L'école de magie, en bas de la page : dépense ta Sagesse pour suivre des cours et apprendre des sorts, puis équipe-les dans tes emplacements.</small></div></div>
   </div>
+  <div class="intro-list lex" id="introLex" hidden></div>
   <label class="intro-chk"><input type="checkbox" id="introNo"><span class="cbx"></span><span>Ne plus afficher ce message</span></label>
   <button class="intro-go" id="introGo">Commencer l'aventure</button>
   <div class="intro-hint">Tu pourras le relire avec le bouton « ? » en haut de la page.</div>
 </div></div>
 <div id="pick" hidden><div class="pbox">
-  <div class="phead"><b id="ptitle"></b><button id="pclose" aria-label="Fermer">✕</button></div>
-  <div class="slots" id="pslots"></div><div class="blds" id="plist"></div>
+  <div class="phead"><b id="ptitle"></b><button id="pclose" aria-label="Fermer"><svg viewBox='0 0 24 24' width='16' height='16' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' aria-hidden='true'><path d='M6 6l12 12M18 6L6 18'/></svg></button></div>
+  <div class="slots" id="pslots"></div><div id="pfilt"></div><div class="blds" id="plist"></div>
 </div></div>
+<!-- Compteurs collants (v2.a3.0) : copies de #eth / #sg qui glissent depuis le haut quand l'en-tête sort de l'écran. Éther : tant que le Voile est visible ; Sagesse : Grimoire ou Amphithéâtre visible. -->
+<div id="stk" aria-hidden="true">
+  <div class="stkc se" id="stkE">
+    <svg viewBox="0 0 24 24"><defs><radialGradient id="sk1" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#e0e7ff"/><stop offset=".45" stop-color="#8b5cf6"/><stop offset="1" stop-color="#312e81"/></radialGradient><linearGradient id="sk2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c4b5fd"/><stop offset="1" stop-color="#38bdf8"/></linearGradient></defs>
+      <path d="M12 2.2c3.6 4.2 6.4 7.4 6.4 11.1a6.4 6.4 0 0 1-12.8 0C5.6 9.6 8.4 6.4 12 2.2z" fill="url(#sk1)" stroke="url(#sk2)" stroke-width="1.1"/><path d="M8.6 13.2a3.6 3.6 0 0 0 2.4 3.4" fill="none" stroke="#e0e7ff" stroke-width="1.2" stroke-linecap="round" opacity=".8"/><ellipse cx="9.6" cy="9.4" rx="1.1" ry="1.9" fill="#fff" opacity=".55" transform="rotate(-18 9.6 9.4)"/></svg>
+    <span><small>Éther</small><b id="eth2">0 nL</b></span>
+  </div>
+  <div class="stkc sg" id="stkS">
+    <svg viewBox="0 0 24 24"><defs><linearGradient id="sk3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff1b0"/><stop offset=".55" stop-color="#d4af37"/><stop offset="1" stop-color="#8a6a1d"/></linearGradient></defs>
+      <path d="M2.6 6.2c3.2-1.8 6.4-1.8 9.4 0v13.4c-3-1.8-6.2-1.8-9.4 0z" fill="url(#sk3)" stroke="#6b4a10" stroke-width=".9"/><path d="M12 6.2c3-1.8 6.2-1.8 9.4 0v13.4c-3.2-1.8-6.4-1.8-9.4 0z" fill="#ecd9a8" stroke="#6b4a10" stroke-width=".9"/><path d="M12 6.2v13.4" stroke="#6b4a10" stroke-width="1"/><path d="M5.2 10h4.2M5.2 13h4.2M14.6 10h4.2M14.6 13h4.2" stroke="#8a5a14" stroke-width="1" stroke-linecap="round"/><path d="M12 1.6l.9 1.9 1.9.9-1.9.9L12 7.2l-.9-1.9-1.9-.9 1.9-.9z" fill="#a78bfa"/></svg>
+    <span><small>Sagesse</small><b id="sg2">0</b></span>
+  </div>
+</div>
 <!-- curseurs : enfants DIRECTS de <body> (un parent avec backdrop-filter casserait position:fixed) -->
 <div id="orbCur" aria-hidden="true"></div>
 <div id="quillCur" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 2C13 3 7 9 6 17l-3 5 5-2c8-1 14-7 13-18z" fill="#f5d98a" stroke="#d4af37" stroke-width="1"/><path d="M5 19L17 6" stroke="#8a6a1d" stroke-width="1" fill="none"/></svg></div>
-<div id="dk" hidden><div class="pbox">
-  <div class="phead"><b>Decks de sorts</b><button id="dkclose" aria-label="Fermer">✕</button></div>
-  <div class="dkform"><input id="dkname" maxlength="20" placeholder="Nom du deck…"><select id="dkt"><option value="H">Hybride</option><option value="V">Voile</option><option value="G">Grimoire</option></select><button class="dkb" id="dkadd">+ Créer</button></div>
-  <div class="blds" id="dklist"></div>
-</div></div>
+<div id="dk" hidden><div class="pbox dk-box" id="dkbody" role="dialog" aria-modal="true" aria-label="Mes decks"></div></div>
 <div id="gate" hidden><div class="pbox">
-  <div class="phead"><b>⚠ Adaptation en plein farm</b></div>
+  <div class="phead"><b class="taxh"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><defs><linearGradient id="txg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff1b0"/><stop offset=".55" stop-color="#d4af37"/><stop offset="1" stop-color="#8a6a1d"/></linearGradient></defs><circle cx="12" cy="12" r="9.4" fill="url(#txg)" stroke="#5b3f0c" stroke-width="1"/><circle cx="12" cy="12" r="6.6" fill="none" stroke="#8a5a14" stroke-width=".8" stroke-dasharray="1.6 1.6"/><path d="M12 7.2v9.6M14.6 9.4c-.4-1-1.4-1.6-2.6-1.6-1.6 0-2.6.8-2.6 2 0 3 5.4 1.6 5.4 4.4 0 1.2-1.2 2-2.8 2-1.3 0-2.4-.6-2.8-1.7" fill="none" stroke="#5b3f0c" stroke-width="1.5" stroke-linecap="round"/></svg>Taxe d'adaptation</b></div>
   <div class="hint" id="gtxt"></div><div class="blds" id="gbtns"></div>
 </div></div>
+<div id="acEx" hidden><div class="pbox ac-exbox" role="dialog" aria-modal="true" aria-label="Examen"><div class="phead"><b>Académie des Arcanes</b><button id="acExC" aria-label="Fermer">✕</button></div><div id="acExB"></div></div></div>
+<div id="acInfo" hidden><div class="pbox ac-infobox" role="dialog" aria-modal="true"><b id="acInfoT"></b><p id="acInfoP"></p><button class="ac-go" id="acInfoOk">COMPRIS</button></div></div>
+<div id="acSpe" hidden><div class="pbox ac-spebox" role="dialog" aria-modal="true" aria-label="Choisis ta spécialité"><div class="phead"><b>Choisis ta spécialité</b><button id="acSpeC" aria-label="Fermer">✕</button></div><p class="ac-lead">À ton premier examen, tu t'engages auprès d'une école. Ce choix est <b>définitif</b> : elle réduit le prix et le temps de ses cours et renforce chacun de ses sorts.</p><div id="acSpeB2"></div></div></div>
+<div id="acRst" hidden><div class="pbox ac-infobox" role="dialog" aria-modal="true" aria-labelledby="acRstT"><div class="phead"><b id="acRstT">Recommencer à zéro</b><button id="acRstC" aria-label="Fermer">✕</button></div><p>Tout le Clicker repart de zéro : <b>Éther, Sagesse, bâtiments, sorts, rang, examens, decks et école</b>. Les couleurs et skins d'école du Coffre sont reperdus (à redébloquer). <b>Rien n'est remboursé.</b></p><p>Conservés : ton inventaire du Coffre, tes fragments de clé, tes statistiques et les skins d'évènement.</p><button class="ac-hold ac-hold-red" id="acRstH"><span>MAINTENIR 3 S POUR TOUT RECOMMENCER</span></button></div></div>
+<div id="acCht" hidden><div class="pbox ac-chtbox" id="acChtB" role="dialog" aria-modal="true"></div></div>
+<div id="acAway" hidden><div class="pbox ac-awaybox" id="acAwayB" role="dialog" aria-modal="true" aria-label="Pendant ton absence"></div></div>
+<div id="acRev" hidden></div>
+<div id="acDip" hidden></div>
+<div id="acCele" hidden><div id="acCeleB" class="ac-celeb" role="dialog" aria-modal="true"></div></div>
+<div id="numtip" role="status" aria-live="polite"></div>
 <div id="toast"></div>
+<footer class="ck-legal"><span>© 2026 Moulecake Corporation Company · Le Coffre des Arcanes</span><nav><a href="../?legal=mentions">Mentions légales</a><a href="../?legal=confidentialite">Confidentialité &amp; cookies</a><a href="../?legal=accessibilite">Accessibilité</a></nav></footer>
 </body>
 </html>

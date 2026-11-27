@@ -9,8 +9,8 @@
 // ============================================================
 // Adresse propre : on masque « index.html » dans la barre d'adresse (affichage seulement).
 if (/index\.html$/.test(location.pathname)) history.replaceState(null, "", location.pathname.replace(/index\.html$/, "") + location.search + location.hash);
-const CURRENT_VERSION = "2.2.0";
-document.getElementById("app-version").textContent = CURRENT_VERSION;
+const CURRENT_VERSION = "2.3.0";
+document.querySelectorAll('[id="app-version"]').forEach(e => { e.textContent = CURRENT_VERSION; });   // 2 pieds de page (accueil + app)
 
 // DROP RATES — C:40 | PC:25 | R:20 | TR:8 | L:5 | A:2
 const DROP_RATES = { C:40, PC:25, R:20, TR:8, L:5, A:2 };
@@ -20,13 +20,13 @@ const RARITY_FALLBACK = ['A','L','TR','R','PC','C'];
 const MAX_KEYS = 3;
 const REGEN_MS = 4 * 60 * 60 * 1000;
 const FRAGS_PER_KEY = 5;
-const LSKEY = 'arcane-vault';
+const LSKEY = CHANNEL.lsk('arcane-vault');
 
 
 // ============================================================
 // PRÉFÉRENCES (appareil) — partagées avec le Clicker : clé localStorage « coffre-prefs »
 // ============================================================
-const PREFS_KEY = 'coffre-prefs';
+const PREFS_KEY = CHANNEL.lsk('coffre-prefs');
 function getPrefs(){ try{ return Object.assign({sound:true, vibe:true}, JSON.parse(localStorage.getItem(PREFS_KEY)||'{}')); }catch(e){ return {sound:true, vibe:true}; } }
 function setPref(k, v){ const p=getPrefs(); p[k]=!!v; try{ localStorage.setItem(PREFS_KEY, JSON.stringify(p)); }catch(e){} }
 const soundOn = () => getPrefs().sound !== false;
@@ -142,8 +142,6 @@ let state = {
   inventory: {},
   chestsOpened: 0,       // compteur de coffres ouverts (depuis v2.a2.10) — enregistré dans le Firestore avec le reste de `state`
   fragments: 0,
-  forceLegendary: false,
-  mjActive: false,
  pseudo: ''           // ← AJOUT
 };
 
@@ -204,7 +202,7 @@ function unpackInventory(inv) {
 //  • Aucune écriture cloud avant la 1re synchro réussie, ni si data.js n'est pas chargé.
 // Rien d'autre ne doit écrire `players/{uid}.state` : tout passe par syncState().
 // ============================================================
-const SCHEMA = 2, BASE_KEY = 'arcane-base', LOCALBK_KEY = 'arcane-localbackup';
+const SCHEMA = 2, BASE_KEY = CHANNEL.lsk('arcane-base'), LOCALBK_KEY = CHANNEL.lsk('arcane-localbackup');
 let _cloudLoaded = false, _syncing = false, _syncAgain = false, _dirty = false, _syncT = 0, _mut = 0, _base = null, _lastSync = null;
 // Vrai si l'inventaire contient des clés longues convertibles (ancien format / ancienne rareté).
 const needsRepack = inv => Object.keys(LOOT_BY_ID).length > 0 && Object.keys(inv || {}).some(k => k.includes('|') && (LOOT_ID[k] || (TEMP_RARITY_FIX && LOOT_BY_ID[slugOfLine(k)])));
@@ -213,15 +211,17 @@ const copyInv = inv => Object.assign({}, inv);
 const serializeStateOf = st => Object.assign({}, st, { inventory: packInventory(st.inventory) });
 const serializeState = () => serializeStateOf(state);
 const unpackState = cs => Object.assign({}, cs, { inventory: unpackInventory(cs.inventory) });
-const snapLocal = () => Object.assign({}, state, { inventory: copyInv(state.inventory), mjAdded: (state.mjAdded || []).slice() });
-const freshState = () => ({ version: CURRENT_VERSION, keys: MAX_KEYS, lastRegen: Date.now(), inventory: {}, chestsOpened: 0, fragments: 0, forceLegendary: false, mjActive: false, pseudo: '' });
-const snapBase = st => ({ uid: st.uid || '', rev: st.rev || 0, inv: copyInv(st.inventory), keys: st.keys || 0, fragments: st.fragments || 0, clickerClaimed: st.clickerClaimed || 0, chestsOpened: st.chestsOpened || 0 });
+const snapLocal = () => Object.assign({}, state, { inventory: copyInv(state.inventory) });
+const freshState = () => ({ version: CURRENT_VERSION, keys: MAX_KEYS, lastRegen: Date.now(), inventory: {}, chestsOpened: 0, fragments: 0, pseudo: '' });
+const snapBase = st => ({ uid: st.uid || '', rev: st.rev || 0, inv: copyInv(st.inventory), keys: st.keys || 0, fragments: st.fragments || 0, clickerClaimed: st.clickerClaimed || 0, chestsOpened: st.chestsOpened || 0, spGot: st.spGot || 0, spUsed: st.spUsed || 0 });
 function loadBase() { try { const b = JSON.parse(localStorage.getItem(BASE_KEY) || 'null'); if (b) b.inv = unpackInventory(b.inv); return b; } catch (e) { return null; } }
 function storeBase(b) { _base = b; try { localStorage.setItem(BASE_KEY, JSON.stringify(Object.assign({}, b, { inv: packInventory(b.inv) }))); } catch (e) {} }
 function ensureSuperset(inv, ref) { for (const k in (ref || {})) if (ref[k] > 0 && !(inv[k] > 0)) inv[k] = ref[k]; return inv; }
 
 // Fusion d'inventaires (clés longues). base = inventaire à la dernière synchro de cet appareil (ou null).
-const cmpVer = (a, b) => { const x = String(a || '0').split('.').map(n => parseInt(n) || 0), y = String(b || '0').split('.').map(n => parseInt(n) || 0); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
+// « aN » (alpha, ex. 2.a3.1) vaut 1000+N : 2.2.0 < 2.a2.17 < 2.a3.0 < 2.a3.1 (parseInt('a3') donnait 0 → alpha jugée plus ancienne que 2.2.0)
+const verPart = n => { const m = /^a(\d+)$/i.exec(String(n).trim()); return m ? 1000 + (+m[1]) : (parseInt(n) || 0); };
+const cmpVer = (a, b) => { const x = String(a || '0').split('.').map(verPart), y = String(b || '0').split('.').map(verPart); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
 const newerVer = (a, b) => cmpVer(a, b) >= 0 ? (a || '') : (b || '');
 function mergeInventories(base, local, cloud) {
   const out = {}, keys = new Set([...Object.keys(local || {}), ...Object.keys(cloud || {})]);
@@ -241,6 +241,8 @@ function mergeStates(base, L, C) {
   M.inventory = mergeInventories(base && base.inv, L.inventory, C.inventory);
   const delta = f => Math.max(0, (C[f] || 0) + ((L[f] || 0) - (base[f] || 0)));
   M.chestsOpened = base ? delta('chestsOpened') : Math.max(L.chestsOpened || 0, C.chestsOpened || 0);
+  M.spGot = base ? delta('spGot') : Math.max(L.spGot || 0, C.spGot || 0);                      // coffres d'artefact gagnés (recyclage) : additifs entre appareils
+  M.spUsed = Math.min(M.spGot, base ? delta('spUsed') : Math.max(L.spUsed || 0, C.spUsed || 0)); // … et ouverts (jamais plus d'ouverts que de gagnés)
   let keys = base ? delta('keys') : (C.keys || 0), frag = base ? delta('fragments') : (C.fragments || 0);   // sans base : le cloud fait foi (pas de clés gratuites sur appareil neuf)
   if (base && keys > MAX_KEYS && Math.max(L.keys || 0, C.keys || 0) <= MAX_KEYS) keys = MAX_KEYS;          // double régénération
   while (frag >= FRAGS_PER_KEY) { frag -= FRAGS_PER_KEY; keys++; }
@@ -249,9 +251,10 @@ function mergeStates(base, L, C) {
   M.patchSeen = newerVer(L.patchSeen, C.patchSeen);                        // dernier patchnote lu : le plus récent des deux
   M.lastRegen = keys >= MAX_KEYS ? Date.now() : (base ? Math.min(L.lastRegen || Date.now(), C.lastRegen || Date.now()) : (C.lastRegen || Date.now()));
   M.pseudo = C.pseudo || L.pseudo || '';
-  const seen = new Set(), adds = []; [].concat(C.mjAdded || [], L.mjAdded || []).forEach(a => { const id = (a && a.name) + '@' + (a && a.ts); if (!seen.has(id)) { seen.add(id); adds.push(a); } });
-  if (adds.length) M.mjAdded = adds;
-  M.forceLegendary = !!L.forceLegendary; M.mjActive = !!L.mjActive;
+  if (L.perso && (!C.perso || (L.perso.ts || 0) > (C.perso.ts || 0))) M.perso = L.perso;
+  { const st = cstMerge(L.st, C.st); if (st) M.st = st; }   // statistiques du Coffre : max par clé, jalons les plus anciens
+  { const ev = [...new Set([].concat(C.events || [], L.events || []))]; if (ev.length) M.events = ev; }   // objets d'évènement (skins) : union, jamais retirés (même après une remise à zéro du clicker)   // personnalisation : le dernier réglage (horodaté) l'emporte
+  delete M.forceLegendary; delete M.mjActive;                              // v2.a3.33 : ancien mode MJ supprimé (champs retirés des sauvegardes au fil des synchros ; mjAdded = simple historique conservé tel quel)
   return M;
 }
 
@@ -260,17 +263,18 @@ async function syncState(reason) {
   const u = window.auth?.currentUser;
   if (!u || !window.runTransaction || !window.db) return false;
   if (!dataOk()) { console.warn('[synchro] data.js non chargé : aucune écriture cloud'); return false; }
+  if (window._ptuResetting) return false;                                     // réinitialisation PTU en cours : aucune écriture
   if (_syncing) { _syncAgain = true; return false; }
   _syncing = true; clearTimeout(_syncT);
   const mut0 = _mut, L0 = snapLocal();
   try {
-    const ref = window.doc(window.db, 'players', u.uid); let res = null;
+    const ref = window.doc(window.db, CHANNEL.col('players'), u.uid); let res = null;
     await window.runTransaction(window.db, async tx => {
       const snap = await tx.get(ref), data = snap.exists() ? snap.data() : {}, now = Date.now();
       const cs = data.state ? unpackState(data.state) : null;
       const base = _base && _base.uid === u.uid ? _base : null, foreign = !!(L0.uid && L0.uid !== u.uid);
       let merged, mode;
-      if (!cs) { merged = foreign ? freshState() : Object.assign({}, L0); mode = 'create'; }
+      if (!cs) { merged = _ptuSeed ? Object.assign({}, _ptuSeed) : (foreign ? freshState() : Object.assign({}, L0)); mode = 'create'; }   // PTU : graine = copie du live ou départ à zéro
       else if (foreign) { merged = Object.assign({}, cs); mode = 'adopt'; }                       // état local d'un autre compte : ignoré
       else if (base && (cs.rev || 0) === base.rev) { merged = Object.assign({}, cs, L0); mode = 'push'; }   // cloud inchangé depuis notre dernière synchro
       else { merged = mergeStates(base, L0, cs); mode = 'merge'; }
@@ -287,7 +291,7 @@ async function syncState(reason) {
       if (merged.pseudo) { body.pseudo = merged.pseudo; fields.push('pseudo'); }
       Object.keys(bk).forEach(k => fields.push('backups.' + k)); if (Object.keys(bk).length) body.backups = bk;
       tx.set(ref, body, { mergeFields: fields });
-      res = { merged, mode, hadBase: !!base, foreign, clickerEarned: data.clicker && data.clicker.earned, backups: Object.keys(bk) };
+      res = { merged, mode, hadBase: !!base, foreign, clickerEarned: data.clicker && data.clicker.earned, backups: Object.keys(bk), ck: data.clicker && data.clicker.json };
     });
     if (res.foreign) { try {                                                                     // copie de sécurité locale de l'état de l'autre compte (3 max)
       localStorage.setItem(LOCALBK_KEY + '-' + Date.now(), JSON.stringify(serializeStateOf(L0)));
@@ -299,7 +303,8 @@ async function syncState(reason) {
     try { localStorage.setItem(LSKEY, JSON.stringify(serializeState())); } catch (e) {}
     if (res.mode !== 'push') { if (typeof renderInventory === 'function') renderInventory(); if (typeof updateTimer === 'function') updateTimer(); }
     if (res.mode === 'merge' && res.hadBase) showToast('☁ Progression fusionnée avec ton autre appareil', 4000);
-    syncLeaderboardDoc(); syncPushSchedule();
+    if (res.ck) { try { _ckCloud = JSON.parse(res.ck); } catch (e) {} }
+    syncLeaderboardDoc(); syncPushSchedule(); if (typeof applyPerso === 'function') { grantEvents(); applyPerso(); }
     if (_dirty) scheduleSync();
     return res;
   } catch (e) { console.warn('[synchro] échec (hors-ligne ?) — la sauvegarde locale est conservée', e && (e.code || e.message)); _dirty = true; return false; }
@@ -336,17 +341,19 @@ async function getFcmToken() {
   return m.getToken(m.getMessaging(window.fbApp), { vapidKey: FCM_VAPID_KEY, serviceWorkerRegistration: reg });
 }
 async function savePushToken(token) {
+  if (CHANNEL.ptu) return;                                // PTU : pas de notifications (la collection `push` est celle du live)
   const u = window.auth?.currentUser; if (!u) return;
   await window.setDoc(window.doc(window.db, 'push', u.uid), { tokens: { [pushOriginKey()]: { t: token, url: pushBaseUrl(), ts: Date.now() } }, updatedAt: new Date().toISOString() }, { merge: true });
 }
-async function enablePush() {                           // à appeler depuis un CLIC (Options ou fenêtre d'invitation) ; renvoie true si activé
+async function enablePush() {
+  if (CHANNEL.ptu) { showToast('Notifications indisponibles en PTU'); return false; }                           // à appeler depuis un CLIC (Options ou fenêtre d'invitation) ; renvoie true si activé
   try {
     if (!window.auth?.currentUser) throw new Error('login');
     if (!('Notification' in window) || !('serviceWorker' in navigator)) throw new Error('unsupported');
     const perm = await Notification.requestPermission();
     if (perm !== 'granted') throw new Error('denied');
     const token = await getFcmToken();
-    await savePushToken(token); localStorage.setItem('arcane-push-token', token); setPref('push', true);
+    await savePushToken(token); localStorage.setItem(PUSH_TOKEN_KEY, token); setPref('push', true);
     showToast('🔔 Notifications activées !', 4000); syncPushSchedule(true);
     return true;
   } catch (e) {
@@ -358,7 +365,8 @@ async function enablePush() {                           // à appeler depuis un 
 }
 async function togglePush(cb) { if (!cb.checked) { await disablePush(); return; } if (!(await enablePush())) cb.checked = false; }
 async function disablePush() {
-  setPref('push', false); localStorage.removeItem('arcane-push-token');
+  if (CHANNEL.ptu) return;
+  setPref('push', false); localStorage.removeItem(PUSH_TOKEN_KEY);
   try { const u = window.auth?.currentUser; if (u) await window.setDoc(window.doc(window.db, 'push', u.uid), { tokens: { [pushOriginKey()]: null }, keysAt: null, clickerAt: null, updatedAt: new Date().toISOString() }, { merge: true }); } catch (e) {}
   try { const m = await import(FCM_CDN); await m.deleteToken(m.getMessaging(window.fbApp)); } catch (e) {}
   showToast('🔕 Notifications désactivées');
@@ -366,15 +374,17 @@ async function disablePush() {
 // ACTIVÉES PAR DÉFAUT : à chaque connexion, si l'autorisation est déjà accordée on rafraîchit le jeton ; sinon on PROPOSE une fois (fenêtre d'invitation,
 // puis rappel après 7 jours). Le navigateur exige un clic du joueur pour demander l'autorisation : on ne peut pas l'accorder à sa place.
 // Tant que le joueur n'a pas désactivé lui-même (`push:false`), tout reste actif.
-const PUSH_ASK_KEY = 'arcane-push-asked';
+const PUSH_ASK_KEY = CHANNEL.lsk('arcane-push-asked'), PUSH_TOKEN_KEY = CHANNEL.lsk('arcane-push-token');
 async function ensurePush(delay) {
+  if (CHANNEL.ptu) return;
   if (!('Notification' in window) || !('serviceWorker' in navigator) || getPrefs().push === false) return;
   if (Notification.permission === 'granted') {
-    try { const t = await getFcmToken(); if (t !== localStorage.getItem('arcane-push-token')) { await savePushToken(t); localStorage.setItem('arcane-push-token', t); } syncPushSchedule(true); }
+    try { const t = await getFcmToken(); if (t !== localStorage.getItem(PUSH_TOKEN_KEY)) { await savePushToken(t); localStorage.setItem(PUSH_TOKEN_KEY, t); } syncPushSchedule(true); }
     catch (e) { console.warn('push', e); }
   } else if (Notification.permission === 'default') maybeAskPush(delay);
 }
 function maybeAskPush(delay) {
+  if (CHANNEL.ptu) return;
   const asked = +localStorage.getItem(PUSH_ASK_KEY) || 0; if (asked && Date.now() - asked < 7 * 864e5) return;
   setTimeout(async () => {
     try { const m = await import(FCM_CDN); if (!(await m.isSupported())) return; } catch (e) { return; }        // ex. iPhone sans installation : on ne harcèle pas
@@ -384,8 +394,61 @@ function maybeAskPush(delay) {
 }
 function pushPromptYes() { document.getElementById('push-modal').style.display = 'none'; localStorage.setItem(PUSH_ASK_KEY, Date.now()); enablePush(); }
 function pushPromptLater() { document.getElementById('push-modal').style.display = 'none'; localStorage.setItem(PUSH_ASK_KEY, Date.now()); }
+// ============================================================
+// INSTALLATION DE L'APPLICATION (PWA) — une invitation unique après la connexion, puis Menu › Installer (slot 6)
+//  - Chrome/Edge/Android : `window._bip` (événement beforeinstallprompt, capturé dans <head>) → vrai bouton « Installer »
+//  - iPhone/iPad (Safari) et autres : pas d'événement → étapes écrites (Partager › Sur l'écran d'accueil / menu du navigateur)
+// ============================================================
+const INSTALL_ASK_KEY = CHANNEL.lsk('arcane-install-asked');
+const isStandalone = () => { try { return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true || !!window._justInstalled; } catch (e) { return false; } };
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function refreshInstallSlot() { const b = document.getElementById('install-slot'); if (b) b.style.display = isStandalone() ? 'none' : ''; }
+function openInstallModal() {
+  if (isStandalone()) { showToast('✅ L\'application est déjà installée'); return; }
+  const go = document.getElementById('inst-go'), st = document.getElementById('inst-steps');
+  if (window._bip) { go.style.display = ''; st.style.display = 'none'; }
+  else {
+    go.style.display = 'none'; st.style.display = '';
+    const ua = navigator.userAgent;                                           // on dit POURQUOI le bouton natif n'est pas proposé
+    st.innerHTML = isIOS()
+      ? 'Sur iPhone / iPad (Safari), l\'installation directe n\'existe pas : touche <b>Partager</b> <span style="font-size:15px">⬆️</span> puis <b>« Sur l\'écran d\'accueil »</b>.'
+      : /firefox|fxios/i.test(ua)
+        ? 'Firefox ne propose pas l\'installation directe. Ouvre son <b>menu ⋮</b> puis <b>« Installer »</b> / <b>« Ajouter à l\'écran d\'accueil »</b>, ou utilise <b>Chrome</b> ou <b>Edge</b>.'
+        : 'Ton navigateur ne propose pas l\'installation pour l\'instant. <b>L\'application est peut-être déjà installée sur cet appareil</b> : cherche-la dans tes applications ou sur ton écran d\'accueil. Sinon, ouvre le <b>menu ⋮</b> puis <b>« Installer l\'application »</b> ou <b>« Ajouter à l\'écran d\'accueil »</b>.';
+  }
+  localStorage.setItem(INSTALL_ASK_KEY, '1');
+  document.getElementById('install-modal').style.display = 'flex';
+}
+function closeInstallModal() { document.getElementById('install-modal').style.display = 'none'; localStorage.setItem(INSTALL_ASK_KEY, '1'); }
+async function installApp() {
+  const e = window._bip; if (!e) { openInstallModal(); return; }
+  try {
+    e.prompt(); const c = await e.userChoice; window._bip = null;               // l'événement ne sert qu'une fois ; Chrome en renverra un plus tard
+    closeInstallModal(); refreshInstallSlot();
+    showToast(c && c.outcome === 'accepted' ? '📲 Installation en cours…' : 'Installation annulée — retrouve-la dans Menu › Installer');
+  } catch (err) { console.warn('install', err); closeInstallModal(); }
+}
+function installClick() {                                                    // bouton du menu : la fenêtre NATIVE directement si le navigateur l'autorise, sinon la fenêtre d'explication
+  if (isStandalone()) { showToast('✅ L\'application est déjà installée'); return; }
+  if (window._bip) installApp(); else openInstallModal();
+}
+function maybeAskInstall(delay, tries) {                                      // invitation automatique : une seule fois, jamais par-dessus une autre fenêtre
+  if (isStandalone() || localStorage.getItem(INSTALL_ASK_KEY)) return;
+  const canNative = !!window._bip, mobile = isIOS() || /android/i.test(navigator.userAgent);
+  if (!canNative && !mobile) return;                                         // ordinateur sans prise en charge : pas d'invitation (l'option reste dans le menu)
+  setTimeout(() => {
+    if (isStandalone() || localStorage.getItem(INSTALL_ASK_KEY) || !window.auth?.currentUser) return;
+    const busy = ['patch-modal', 'push-modal', 'install-modal', 'legal-modal', 'leaderboard-modal', 'options-modal'].some(id => Nav.shown(id)) || Nav.hasClass('sidebar', 'open') || document.hidden;
+    if (busy) { if ((tries || 0) < 8) maybeAskInstall(5000, (tries || 0) + 1); return; }
+    openInstallModal();
+  }, delay || 6000);
+}
+window.addEventListener('bip-ready', refreshInstallSlot); window.addEventListener('bip-done', refreshInstallSlot);
+document.addEventListener('DOMContentLoaded', refreshInstallSlot);
+try { matchMedia('(display-mode: standalone)').addEventListener('change', refreshInstallSlot); } catch (e) {}
 let _pushSig = '';
-async function syncPushSchedule(force) {                // heure à laquelle les clés seront toutes rechargées (null si déjà pleines)
+async function syncPushSchedule(force) {
+  if (CHANNEL.ptu) return;                // heure à laquelle les clés seront toutes rechargées (null si déjà pleines)
   const u = window.auth?.currentUser;
   if (!u || getPrefs().push === false || !('Notification' in window) || Notification.permission !== 'granted') return;
   const keysAt = state.keys < MAX_KEYS ? state.lastRegen + (MAX_KEYS - state.keys) * REGEN_MS : null;
@@ -399,14 +462,44 @@ async function syncLeaderboardDoc() {
   const inv = state.inventory || {};
   const discovered = Object.keys(inv).filter(k => inv[k] > 0).length;
   const total = Object.keys(inv).reduce((a, k) => a + (inv[k] > 0 ? inv[k] : 0), 0);
-  const chests = state.chestsOpened || 0, sig = [state.pseudo, discovered, total, chests].join('|');
+  const chests = state.chestsOpened || 0, school = clickerSp().school || '', sig = [state.pseudo, discovered, total, chests, school].join('|');
   if (sig === _lbSig) return; _lbSig = sig;
   try {
-    await window.setDoc(window.doc(window.db, 'leaderboard', u.uid), { pseudo: state.pseudo, discovered, total, chests, updatedAt: new Date().toISOString() });
+    const ref = window.doc(window.db, CHANNEL.col('leaderboard'), u.uid), body = { pseudo: state.pseudo, discovered, total, chests, updatedAt: new Date().toISOString() };
+    if (SCHOOL_BADGE[school]) body.school = school;
+    try { await window.setDoc(ref, body); }
+    catch (e1) { if (body.school && (e1.code === 'permission-denied')) { delete body.school; await window.setDoc(ref, body); } else throw e1; }   // règles Firestore pas encore à jour : on écrit sans l'école
   } catch (e) { _lbSig = ''; console.warn('Classement : écriture impossible (règles Firestore ?)', e.code || e); }
 }
 
+// ============================================================
+// STATISTIQUES DU COFFRE (v2.a3.34) — aucune interface : on COLLECTE pour le futur panneau MJ, les quêtes et le suivi d'activité (rétention, temps de jeu).
+// state.st = { c: compteurs à vie (clé → nombre, sous-clés « a.b »), d: { 'AAAA-MM-JJ': compteurs du jour } (120 j), ms: jalons { clé: horodatage de la 1re fois } }.
+// Fusion cloud (mergeStates) : max par clé (deux appareils en parallèle ne s'additionnent pas, comme le clicker), jalon = le plus ancien.
+// Écriture : en mémoire (accumulateur), versée dans state à chaque saveState() — aucune synchro supplémentaire.
+// ============================================================
+const CST_RET = 120, CST_DAY = new Set(['sess', 'vis', 'open', 'rec', 'regen', 'promo', 'clk', 'mimic']);
+const _cst = {};
+const cstDay = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+function cst(k, v) { _cst[k] = (_cst[k] || 0) + (v == null ? 1 : v); }            // compteur (« open.L » = sous-compteur)
+function cstMs(k) { const S0 = state.st || (state.st = {}); S0.ms = S0.ms || {}; if (!S0.ms[k]) S0.ms[k] = Date.now(); }
+function cstFlush() {
+  const keys = Object.keys(_cst).filter(k => _cst[k]); if (!keys.length) return;
+  const S0 = state.st || (state.st = {}); S0.c = S0.c || {}; S0.d = S0.d || {}; const d = cstDay(), D = S0.d[d] || (S0.d[d] = {});
+  keys.forEach(k => { const v = _cst[k]; _cst[k] = 0; S0.c[k] = Math.round(((S0.c[k] || 0) + v) * 100) / 100; const top = k.split('.')[0]; if (CST_DAY.has(top)) D[top] = Math.round(((D[top] || 0) + v) * 100) / 100; });
+  const cut = new Date(Date.now() - CST_RET * 864e5).toISOString().slice(0, 10); Object.keys(S0.d).forEach(x => { if (x < cut) delete S0.d[x]; });
+}
+const cstMax = (a, b) => { const o = {}; a = a || {}; b = b || {}; new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { const x = a[k], y = b[k]; o[k] = (x && typeof x === 'object') || (y && typeof y === 'object') ? cstMax(x, y) : Math.max(+x || 0, +y || 0); }); return o; };
+function cstMerge(a, b) {
+  if (!a && !b) return undefined; a = a || {}; b = b || {}; const ms = {};
+  new Set([...Object.keys(a.ms || {}), ...Object.keys(b.ms || {})]).forEach(k => { const x = (a.ms || {})[k], y = (b.ms || {})[k]; ms[k] = x && y ? Math.min(x, y) : (x || y); });
+  return { c: cstMax(a.c, b.c), d: cstMax(a.d, b.d), ms };
+}
+// Session et temps VISIBLE (par paliers de 30 s, seulement onglet au premier plan) ; jours actifs = clés de state.st.d
+cst('sess'); setTimeout(() => cstMs('first'), 0);
+setInterval(() => { if (document.visibilityState === 'visible') cst('vis', 30); }, 30000);
 function saveState() {
+  cstFlush();
   _mut++; state.savedAt = Date.now();
   try { localStorage.setItem(LSKEY, JSON.stringify(serializeState())); } catch (e) { console.warn('localStorage plein ou indisponible', e); }
   _dirty = true; scheduleSync();                           // envoi au cloud différé (1,2 s) et fusionné : voir syncState()
@@ -416,7 +509,7 @@ async function loadState() {                                // lecture LOCALE se
   _base = loadBase();
   const raw = localStorage.getItem(LSKEY);
   if (!raw) { saveState(); return; }
-  try { const loc = JSON.parse(raw); loc.inventory = unpackInventory(loc.inventory); state = Object.assign(state, loc); }
+  try { const loc = JSON.parse(raw); loc.inventory = unpackInventory(loc.inventory); state = Object.assign(state, loc); try { grantEvents(); applyPerso(); } catch (e2) {} }
   catch (e) { try { localStorage.setItem(LSKEY + '-corrompu', raw); } catch (x) {} console.error('Sauvegarde locale illisible : copie conservée', e); }   // on n'écrase pas une sauvegarde illisible
 }
 
@@ -427,6 +520,7 @@ async function loadState() {                                // lecture LOCALE se
 const patchPending = () => typeof PATCHNOTES !== 'undefined' && PATCHNOTES.length > 0 && cmpVer(state.patchSeen, PATCHNOTES[0].v) < 0;
 let _patchAuto = false, _entryDone = false;
 function richText(el, txt) {
+  if (/^!![\s\S]*!!$/.test(String(txt))) { el.classList.add('pn-alert'); txt = String(txt).slice(2, -2); }   // v2.a3.34 : « !!…!! » = ligne d'ALERTE en rouge
   String(txt).split(/(\*\*[^*]+\*\*)/).forEach(p => {
     if (/^\*\*[^*]+\*\*$/.test(p)) { const b = document.createElement('strong'); b.textContent = p.slice(2, -2); el.append(b); }
     else if (p) el.append(document.createTextNode(p));
@@ -450,6 +544,7 @@ function renderPatchnotes() {
   });
 }
 function openPatchnotes(auto) {
+  if (!auto) cst('patch');
   if (typeof PATCHNOTES === 'undefined' || !PATCHNOTES.length) return;
   _patchAuto = !!auto; renderPatchnotes();
   document.getElementById('patch-ok').textContent = auto ? 'Compris !' : 'Fermer';
@@ -463,6 +558,7 @@ function closePatchnotes() {
 function afterEntry() {                                                           // appelée une fois l'app affichée ET le compte synchronisé
   if (_entryDone) return; _entryDone = true;
   setTimeout(() => { if (patchPending()) openPatchnotes(true); else ensurePush(); }, 900);
+  maybeAskInstall(7000);                                                          // … puis, une seule fois, l'invitation à installer l'application
 }
 
 // MISE À JOUR : une seule fois par joueur, quel que soit le nombre de versions sautées → clés remises à MAX_KEYS (jamais réduites).
@@ -486,6 +582,7 @@ function processRegen(){
   const elapsed = now - state.lastRegen;
   const charges = Math.floor(elapsed / REGEN_MS);
   if(charges > 0 && state.keys < MAX_KEYS){
+    cst('regen', Math.min(MAX_KEYS, state.keys + charges) - state.keys);
     state.keys = Math.min(MAX_KEYS, state.keys + charges);
     state.lastRegen += charges * REGEN_MS;
     if(state.keys >= MAX_KEYS) state.lastRegen = now;
@@ -509,6 +606,14 @@ function updateTimer(){
     d.innerHTML=`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>`;
     keysEl.appendChild(d);
   }
+
+  for(let i=0;i<specialPending();i++){                          // clés de l'Artefact (une par coffre d'artefact en attente)
+    const d=document.createElement('div'); d.className='key-icon key-a'; d.title='Clé du coffre de l\'Artefact';
+    d.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>';
+    keysEl.appendChild(d);
+  }
+  refreshSpecialChest();
+  fitKeys();
 
   // Timer
   if(state.keys >= MAX_KEYS){
@@ -610,16 +715,114 @@ function createParticles(card, rarity){
 }
 
 // ============================================================
+// EASTER EGG — LE MIMIC (v2.a3.31) : cliquer le coffre N fois d'affilée (chaque clic à moins de GAP ms du précédent, sinon on repart de zéro).
+// AUCUN retour visuel ni sonore pendant la saisie (pas d'indice). Un coffre mimic surgit DERRIÈRE le coffre, l'avale, le mâchouille, le recrache et repart.
+// Fonctionne sur tous les skins : on anime #chest-svg tel quel (son contenu n'est jamais touché). Dessin du mimic : DA « Trait Runique ».
+// ★ RÉGLAGE : MIMIC.n clics, MIMIC.gap ms max entre deux clics (13 / 300, validé le 2026-11-27).
+// ============================================================
+const MIMIC = { n: 13, gap: 300 };                                // validé : rafale volontaire d'environ 4 s
+let _mmN = 0, _mmT = 0, _mmRun = false;
+function mimicSvg() {
+  const T = (x, y, d) => { let p = ''; for (let i = 0; i < 9; i++) { const a = x + i * 10.6; p += 'M' + a.toFixed(1) + ' ' + y + 'l5.3 ' + d + 'l5.3 ' + (-d); } return p; };   // rangée de crocs (zigzag au trait)
+  return '<svg id="mimic" viewBox="0 0 140 140" aria-hidden="true"><defs>'
+    + '<linearGradient id="mm1" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2a0f3d"/><stop offset="1" stop-color="#12061d"/></linearGradient>'
+    + '<linearGradient id="mm2" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3f1660"/><stop offset="1" stop-color="#2a0f3d"/></linearGradient>'
+    + '<linearGradient id="mm3" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#fbbf24"/><stop offset="1" stop-color="#f97316"/></linearGradient></defs>'
+    + '<path d="M24 76h92l-3 -20h-86z" fill="#07020c"/>'                                                                                         // gosier
+    + '<g id="mm-base"><path d="M40 74q30 -14 60 0q-10 10 -30 9q-20 1 -30 -9z" fill="rgba(225,29,72,.45)" stroke="rgba(253,164,175,.55)" stroke-width="1"/>'   // langue
+    + '<path d="' + T(22.5, 74, -7) + '" fill="rgba(255,241,214,.16)" stroke="rgba(255,241,214,.7)" stroke-width="1" stroke-linejoin="round"/>'
+    + '<rect x="20" y="72" width="100" height="50" rx="8" fill="url(#mm1)" stroke="rgba(168,85,247,.45)" stroke-width="1.5"/>'
+    + '<path d="M20 98q50 10 100 0" fill="none" stroke="rgba(168,85,247,.3)" stroke-width="1"/>'
+    + '<circle cx="34" cy="108" r="4" fill="rgba(168,85,247,.3)" stroke="rgba(168,85,247,.5)" stroke-width="1"/><circle cx="106" cy="108" r="4" fill="rgba(168,85,247,.3)" stroke="rgba(168,85,247,.5)" stroke-width="1"/>'
+    + '<text x="70" y="116" text-anchor="middle" fill="rgba(225,29,72,.45)" font-size="11" font-family="serif" letter-spacing="1">ᛗᛁᛗᛁᚲ</text></g>'
+    + '<g id="mm-lid" style="transform-origin:20px 74px"><rect x="20" y="32" width="100" height="44" rx="8" fill="url(#mm2)" stroke="rgba(168,85,247,.45)" stroke-width="1.5"/>'
+    + '<path d="M20 60 Q70 20 120 60" fill="rgba(168,85,247,.08)" stroke="rgba(168,85,247,.3)" stroke-width="1"/>'
+    + '<path d="' + T(22.5, 76, 7) + '" fill="rgba(255,241,214,.16)" stroke="rgba(255,241,214,.7)" stroke-width="1" stroke-linejoin="round"/>'
+    + '<path d="M38 50l14 5M102 50l-14 5" stroke="rgba(168,85,247,.6)" stroke-width="1.6" stroke-linecap="round"/>'                                // sourcils
+    + '<g class="mm-eye"><ellipse cx="48" cy="60" rx="6" ry="3.2" fill="rgba(251,191,36,.18)" stroke="url(#mm3)" stroke-width="1.3"/><ellipse cx="92" cy="60" rx="6" ry="3.2" fill="rgba(251,191,36,.18)" stroke="url(#mm3)" stroke-width="1.3"/>'
+    + '<path d="M48 57.6v4.8M92 57.6v4.8" stroke="#fbbf24" stroke-width="1.6" stroke-linecap="round"/></g>'
+    + '<circle cx="34" cy="44" r="3" fill="rgba(34,211,238,.3)" stroke="rgba(34,211,238,.5)" stroke-width="1"/><circle cx="106" cy="44" r="3" fill="rgba(34,211,238,.3)" stroke="rgba(34,211,238,.5)" stroke-width="1"/></g>'
+    + '<g id="mm-crumbs" fill="none" stroke="rgba(196,181,253,.8)" stroke-width="1.2" stroke-linecap="round"><path d="M60 70l-3 -3"/><path d="M80 70l3 -3"/><path d="M70 68v-4"/><path d="M52 74l-4 0"/><path d="M88 74l4 0"/></g>'
+    + '</svg>';
+}
+function mimicSound(kind) {                                       // bruitages (déclenchés par le clic du joueur) : « croc » (bruit filtré) ou « ptouh » (souffle grave)
+  if (!soundOn()) return;
+  try {
+    const ctx = getAudioCtx(), t = ctx.currentTime, len = kind === 'spit' ? .28 : .12, b = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * len), ctx.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, kind === 'spit' ? 1.5 : 3);
+    const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); src.buffer = b;
+    f.type = kind === 'spit' ? 'lowpass' : 'bandpass'; f.frequency.value = kind === 'spit' ? 700 : 1400 + Math.random() * 600; f.Q.value = 1.2;
+    g.gain.value = kind === 'spit' ? .5 : .35; src.connect(f); f.connect(g); g.connect(ctx.destination); src.start(t);
+  } catch (e) {}
+}
+function mimicClick() {
+  if (_mmRun || isAnimating) return;
+  const n = Date.now(); _mmN = n - _mmT <= MIMIC.gap ? _mmN + 1 : 1; _mmT = n;
+  if (_mmN >= MIMIC.n) { _mmN = 0; runMimic(); }
+}
+async function runMimic() {
+  const wrap = document.getElementById('chest-wrap'), chest = document.getElementById('chest-svg'); if (!wrap || !chest || wrap.style.display === 'none') return;
+  _mmRun = true; isAnimating = true; cst('mimic'); cstMs('mimic'); const btn = document.getElementById('open-btn'), wasDis = btn.disabled; btn.disabled = true;
+  wrap.insertAdjacentHTML('beforeend', mimicSvg());
+  const M = document.getElementById('mimic'), lid = document.getElementById('mm-lid'), crumbs = document.getElementById('mm-crumbs');
+  const A = (el, kf, o) => el.animate(kf, Object.assign({ fill: 'forwards' }, o)).finished;
+  const open = (y, r, ms) => A(lid, [{ transform: 'translateY(' + y + 'px) rotate(' + r + 'deg)' }], { duration: ms, easing: 'ease-out' });
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  try {
+    if (reduced) {                                                                                     // mouvements réduits : simple apparition à côté du coffre
+      await A(M, [{ opacity: 0, transform: 'translate(-60px,-10px) scale(.6)' }, { opacity: 1, transform: 'translate(-60px,-10px) scale(.6)' }], { duration: 400 });
+      await new Promise(r => setTimeout(r, 1400));
+      await A(M, [{ opacity: 0, transform: 'translate(-60px,-10px) scale(.6)' }], { duration: 400 });
+    } else {
+      chest.style.position = 'relative'; chest.style.zIndex = '2'; M.style.zIndex = '1';
+      // 1) il surgit DERRIÈRE le coffre et jette un œil par-dessus
+      await A(M, [{ opacity: 0, transform: 'translate(0,-10px) scale(.6)' }, { opacity: 1, transform: 'translate(0,-46px) scale(.72)' }], { duration: 650, easing: 'cubic-bezier(.2,.8,.3,1)' });
+      await new Promise(r => setTimeout(r, 350));
+      // 2) il bondit par-dessus, gueule grande ouverte
+      M.style.zIndex = '3';
+      await Promise.all([A(M, [{ transform: 'translate(0,-62px) scale(1.12)' }], { duration: 380, easing: 'ease-out' }), open(-24, -14, 380)]);
+      // 3) il croque : descend sur le coffre, qui disparaît dans sa gueule
+      mimicSound('chomp'); if (navigator.vibrate && getPrefs().vibe !== false) navigator.vibrate(60);
+      await Promise.all([A(M, [{ transform: 'translate(0,-4px) scale(1.14)' }], { duration: 260, easing: 'cubic-bezier(.6,0,.9,.4)' }),
+        A(chest, [{ transform: 'translateY(-14px) scale(.5)', opacity: 0 }], { duration: 260, easing: 'ease-in' }), open(0, 0, 240)]);
+      // 4) il mâchouille (4 coups de mâchoire, éclats qui volent)
+      for (let i = 0; i < 4; i++) {
+        mimicSound('chomp');
+        crumbs.animate([{ opacity: 1, transform: 'translate(0,0) scale(.6)' }, { opacity: 0, transform: 'translate(' + (i % 2 ? 6 : -6) + 'px,-16px) scale(1.4)' }], { duration: 380, easing: 'ease-out' });
+        await Promise.all([A(M, [{ transform: 'translate(0,-4px) scale(1.14,1.02)' }, { transform: 'translate(0,2px) scale(1.2,.94)' }, { transform: 'translate(0,-4px) scale(1.14)' }], { duration: 380, easing: 'ease-in-out' }),
+          A(lid, [{ transform: 'translateY(0) rotate(0)' }, { transform: 'translateY(-7px) rotate(-5deg)' }, { transform: 'translateY(0) rotate(0)' }], { duration: 380, easing: 'ease-in-out' })]);
+      }
+      await new Promise(r => setTimeout(r, 250));
+      // 5) il recrache le coffre, qui rebondit à sa place
+      mimicSound('spit'); if (navigator.vibrate && getPrefs().vibe !== false) navigator.vibrate([30, 40, 80]);
+      await open(-26, -16, 180); M.style.zIndex = '1';                                              // le coffre ressort DEVANT la gueule
+      await Promise.all([A(M, [{ transform: 'translate(0,-48px) scale(1.08)' }], { duration: 300, easing: 'ease-out' }),
+        A(chest, [{ transform: 'translateY(-10px) scale(.5)', opacity: 1 }, { transform: 'translateY(16px) scale(1.06) rotate(9deg)', opacity: 1, offset: .55 }, { transform: 'translateY(-4px) scale(.98) rotate(-4deg)', opacity: 1, offset: .8 }, { transform: 'none', opacity: 1 }], { duration: 760, easing: 'ease-out' })]);
+      // 6) il repart en arrière, derrière le coffre
+      await open(0, 0, 220);
+      await A(M, [{ transform: 'translate(0,-48px) scale(1.08)', opacity: 1 }, { transform: 'translate(0,-40px) scale(.7)', opacity: 1, offset: .5 }, { transform: 'translate(0,-12px) scale(.55)', opacity: 0 }], { duration: 750, easing: 'ease-in' });
+    }
+  } catch (e) {}
+  M.remove(); chest.getAnimations().forEach(a => a.cancel()); chest.style.position = chest.style.zIndex = '';
+  _mmRun = false; isAnimating = false; btn.disabled = wasDis && !canOpen();
+  try { localStorage.setItem(CHANNEL.lsk('arcane-mimic'), String((+localStorage.getItem(CHANNEL.lsk('arcane-mimic')) || 0) + 1)); } catch (e) {}   // compteur local (futur succès éventuel)
+}
+document.addEventListener('DOMContentLoaded', () => { const c = document.getElementById('chest-svg'); if (c) c.addEventListener('click', mimicClick); });
+document.addEventListener('click', e => { const t = e.target.closest && e.target.closest('.card-link,[title="Accéder au Grimoire"],.sup-slot,[title="Soutenir le projet"],.inv-item'); if (!t) return;   // statistiques de navigation (aucun effet de jeu)
+  cst('clk'); cst('clk.' + (t.classList.contains('card-link') ? 'fiche' : t.classList.contains('inv-item') ? 'invFiche' : t.classList.contains('sup-slot') ? 'discord' : t.title === 'Soutenir le projet' ? 'kofi' : 'grimoire')); }, true);
+
+// ============================================================
 // OPEN CHEST
 // ============================================================
 let isAnimating=false;
 function openChest(){
   if(_authPending){ showToast('⏳ Synchronisation avec ton compte…'); return; }
-  if(isAnimating||state.keys<=0) return;
+  const special = specialPending() > 0;                          // le coffre de l'Artefact passe TOUJOURS en premier, avec sa propre clé
+  if(isAnimating||(!special&&state.keys<=0)) return;
   playClickSound();
   isAnimating=true;
-  state.keys--;
-  if(state.keys===MAX_KEYS-1) state.lastRegen=Date.now();
+  if(special) state.spUsed=(state.spUsed||0)+1;
+  else { state.keys--; if(state.keys===MAX_KEYS-1) state.lastRegen=Date.now(); }
   saveState(); updateTimer();
 
   const btn=document.getElementById('open-btn');
@@ -640,12 +843,8 @@ function openChest(){
       document.getElementById('chest-wrap').style.display='none';
       btn.style.display='none';
 
-      const rarity = state.forceLegendary ? 'A' : rollRarity();
-      if(state.forceLegendary){
-        state.forceLegendary=false;
-        document.getElementById('force-legendary').checked=false;
-        saveState();
-      }
+      let bonusFr = 0, rarity = rollRarity();
+      if(special){ const r = rollSpecial(); rarity = r.rarity; bonusFr = r.frags; }
       const lootStr=rollLoot(rarity);
       const [name,link,type,actualRarity] = lootStr.split('|');
       // Use actualRarity (handles fallback cascade correctly)
@@ -653,10 +852,15 @@ function openChest(){
 
       state.inventory[lootStr]=(state.inventory[lootStr]||0)+1;
       state.chestsOpened=(state.chestsOpened||0)+1;
+      cst('open'); cst('open.' + finalRarity); if(special){ cst('spOpen'); cst('spOpen.' + finalRarity); if(bonusFr) cst('spFr', bonusFr); } cstMs('open');
+      let forged = 0;
+      if(bonusFr){ state.fragments=(state.fragments||0)+bonusFr; while(state.fragments>=FRAGS_PER_KEY){ state.fragments-=FRAGS_PER_KEY; state.keys++; forged++; } }
       saveState();
 
       playRevealSound(finalRarity);
       buildCard(name,link,type,finalRarity);
+      if(special) document.getElementById('card-inner').insertAdjacentHTML('beforeend', '<div class="card-spc">' + (bonusFr ? 'Coffre de l\'Artefact · +' + bonusFr + ' fragment' + (bonusFr > 1 ? 's' : '') + ' de clé' + (forged ? ' → ' + forged + ' clé' + (forged > 1 ? 's' : '') + ' forgée' + (forged > 1 ? 's' : '') : '') : 'Coffre de l\'Artefact · l\'Artefact t\'a choisi') + '</div>');
+      updateTimer();
 
       const ca=document.getElementById('card-area');
       ca.style.display='block';
@@ -699,7 +903,7 @@ function resetToChest(){
   document.getElementById('card-flip').classList.remove('flipped');
   document.getElementById('chest-wrap').style.display='flex';
   const btn=document.getElementById('open-btn');
-  btn.style.display=''; btn.disabled=state.keys<=0;
+  btn.style.display=''; btn.disabled=!canOpen(); refreshSpecialChest();
   updateTimer();
 }
 
@@ -707,7 +911,7 @@ function resetToChest(){
 // INVENTORY SIDEBAR
 // ============================================================
 let activeTab='all';
-function openSidebar(){ document.getElementById('sidebar').classList.add('open'); document.getElementById('overlay').classList.add('show'); renderInventory(); }
+function openSidebar(){ cst('inv'); document.getElementById('sidebar').classList.add('open'); document.getElementById('overlay').classList.add('show'); renderInventory(); }
 function closeSidebar(){
   if (isProfileOpen) {
     // Si on est dans le profil, fermer d'abord le détail ou le profil pour revenir à l'inventaire
@@ -733,16 +937,58 @@ function closeSidebar(){
 }
 
 function recycleByIndex(idx, e){ recycleItem(window._invKeys[idx], e); }
+// Rangée de clés (v2.a3.30) : tant que les clés tiennent à côté du texte, rien ne change ; sinon le texte « CLÉS DISPONIBLES » passe SOUS les clés,
+// qui se répartissent sur 3 lignes au plus (centrées) ; au-delà, elles rétrécissent (24 px minimum) au lieu de déborder.
+let _fkSig = '';
+function fitKeys() {
+  const P = document.querySelector('.keys-panel'), K = document.getElementById('keys-icons'); if (!P || !K) return;
+  const n = K.children.length, W = P.clientWidth - 40, sig = n + '|' + W; if (sig === _fkSig) return; _fkSig = sig;
+  const many = n * 40 > W - 170;                                  // 40 = case 32 px + espace 8 px ; 170 = place minimale du texte
+  P.classList.toggle('many', many);
+  let z = 32; if (many) { const per = Math.ceil(n / 3); z = Math.max(24, Math.min(32, Math.floor(W / per) - 8)); }
+  K.style.setProperty('--kz', z + 'px');
+}
+addEventListener('resize', () => { _fkSig = ''; fitKeys(); });
+// ============================================================
+// COFFRE DE L'ARTEFACT (v2.a3.27) : recycler un artefact en double donne un coffre spécial + sa clé unique. Compteurs synchronisés (state.spGot / state.spUsed).
+// Il est TOUJOURS le prochain coffre ouvert (prioritaire sur les clés normales, la recharge, les codes) et son apparence prime sur la Personnalisation.
+// ★ RÉGLAGE : SPECIAL_A_RATE = chance d'un Artefact ; sinon 1 Légendaire + 1 à 5 fragments de clé.
+// ============================================================
+const SPECIAL_A_RATE = .30;
+const specialPending = () => Math.max(0, (state.spGot || 0) - (state.spUsed || 0));
+const canOpen = () => state.keys > 0 || specialPending() > 0;
+const rollSpecial = () => Math.random() < SPECIAL_A_RATE ? { rarity: 'A', frags: 0 } : { rarity: 'L', frags: 1 + Math.floor(Math.random() * 5) };
+// Coffre de l'Artefact (Trait Runique, cramoisi + or) : motif = losange de reliquaire au trait autour de la serrure, runes cramoisies
+function chestArtefactSvg() {
+  return chestRuneSvg({ id: 'ca', b1: '#260a1c', b2: '#110513', l1: '#3f0d2a', l2: '#260a1c', a1: '#e11d48', a2: '#fbbf24', c: '225,29,72', d: '251,191,36', r1: 'ᚨᚱᛏ', r2: '✦ ᛟ ✦',
+    motif: '<path d="M70 50l22 19-22 19-22-19z" fill="none" stroke="rgba(251,191,36,.3)" stroke-width="1"/><path d="M70 55l16 14-16 14-16-14z" fill="none" stroke="rgba(225,29,72,.25)" stroke-width=".8"/>' });
+}
+// Applique (ou retire) l'apparence du coffre de l'Artefact ; appelée chaque seconde par updateTimer (garde par signature : coût nul)
+let _spcSig = '';
+function refreshSpecialChest(force) {
+  if (isAnimating && !force) return;                            // pas de changement d'apparence pendant l'ouverture
+  const n = specialPending(), sig = n > 0 ? 'on' : 'off'; if (!force && sig === _spcSig) return; _spcSig = sig;
+  const cs = document.getElementById('chest-svg'), wrap = document.getElementById('chest-wrap'), R = document.documentElement, btn = document.getElementById('open-btn'); if (!cs) return;
+  if (n > 0) { if (cs._def == null) cs._def = cs.innerHTML; cs.innerHTML = chestArtefactSvg(); cs.dataset.sk = 'spc'; R.dataset.spc = '1'; if (wrap) wrap.classList.add('spc'); if (btn) { btn.disabled = isAnimating; const sp = btn.querySelector('span'); if (sp) sp.textContent = '⚔ OUVRIR LE COFFRE DE L\'ARTEFACT'; } }
+  else { delete R.dataset.spc; if (wrap) wrap.classList.remove('spc'); if (cs.dataset.sk === 'spc') { cs.innerHTML = cs._def; delete cs.dataset.sk; } if (btn) { const sp = btn.querySelector('span'); if (sp) sp.textContent = '⚔ OUVRIR LE COFFRE'; } if (typeof applyPerso === 'function') applyPerso(); }
+}
 // ★ FRAGMENTS RAPPORTÉS PAR UN RECYCLAGE selon la rareté (éditable ici). A (Artefact) = valeur provisoire, à décider plus tard.
 const RECYCLE_FRAGS = { C:1, PC:2, R:3, TR:4, L:5, A:5 };
 const recycleGain = lootKey => RECYCLE_FRAGS[lootKey.split('|')[3]] || 1;
 function recycleItem(lootKey, e){
   e.stopPropagation();
   if(_authPending){ showToast('⏳ Synchronisation avec ton compte…'); return; }
-  if((state.inventory[lootKey]||0) < 2) return;
+  if((state.inventory[lootKey]||0) < 2) return;                  // on ne recycle qu'un DOUBLON : le dernier exemplaire n'est jamais retiré (et la fusion cloud garde un plancher de 1)
+  cst('rec'); cst('rec.' + lootKey.split('|')[3]);
+  if(lootKey.split('|')[3]==='A'){                              // ARTEFACT (v2.a3.27) : coffre de l'Artefact + sa clé, ouvert en priorité
+    state.inventory[lootKey]--; state.spGot=(state.spGot||0)+1; cst('spGot'); cstMs('spGot');
+    saveState(); updateTimer(); renderInventory(); refreshSpecialChest(true);
+    showToast('🜂 Coffre de l\'Artefact obtenu, avec sa clé ! Il sera le prochain ouvert.', 6000);
+    return;
+  }
   const gain = recycleGain(lootKey);
   state.inventory[lootKey]--;
-  state.fragments = (state.fragments||0) + gain;
+  state.fragments = (state.fragments||0) + gain; cst('recFr', gain);
   // Fragments → clés (peut dépasser MAX_KEYS) ; plusieurs clés possibles d'un seul recyclage
   let forged = 0;
   while(state.fragments >= FRAGS_PER_KEY){ state.fragments -= FRAGS_PER_KEY; state.keys++; forged++; }
@@ -763,7 +1009,7 @@ function renderInventory(){
     ? '<div style="display:flex; align-items:center; justify-content:space-between; width:100%;">'
       + '<div style="display:flex; align-items:center; gap:8px;">'
       + '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>'
-      + 'Aventurier :&nbsp;<strong>' + escapeLeaderboardHtml(state.pseudo) + '</strong>'
+      + 'Mage :&nbsp;<strong>' + escapeLeaderboardHtml(state.pseudo) + '</strong>'
       + '</div>'
       + '<button class="share-btn" style="padding:4px 10px; font-size:11px; margin:0;" onclick="toggleProfilePanel()">🎛️ Menu</button>'
       + '</div>'
@@ -800,7 +1046,7 @@ function renderInventory(){
       const [n,lnk,,rar]=k.split('|');
       const extraHTML = cnt > 1
         ? '<span class="inv-count rc-' + rar + '">×' + cnt + '</span>'
-          + '<button class="recycle-btn" onclick="recycleByIndex(' + idx + ',event)" title="Recycler un doublon : +' + recycleGain(k) + ' fragment(s)">♻ +' + recycleGain(k) + '</button>'
+          + (rar === 'A' ? '<button class="recycle-btn rb-a" onclick="recycleByIndex(' + idx + ',event)" title="Recycler un doublon : coffre de l\'Artefact + sa clé">♻ Coffre</button>' : '<button class="recycle-btn" onclick="recycleByIndex(' + idx + ',event)" title="Recycler un doublon : +' + recycleGain(k) + ' fragment(s)">♻ +' + recycleGain(k) + '</button>')
         : '';
       return '<div class="inv-item" onclick="window.open(\'' + lnk.replace(/'/g,"\\'") + '\',\'_blank\')">'
         + '<div class="inv-dot" style="background:' + (RARITY_DOTS[rar]||'#666') + '"></div>'
@@ -819,90 +1065,12 @@ function renderInventory(){
 
 function setTab(t){ activeTab=t; renderInventory(); }
 
-// ============================================================
-// MJ / SECRET
-// ============================================================
-function openMJModal(){
-  document.getElementById('modal').classList.add('show');
-  document.getElementById('mj-input').value='';
-  document.getElementById('mj-input').focus();
-}
-let logoClicks=0, logoTimer=null;
-document.getElementById('logo-click').addEventListener('click',()=>{
-  logoClicks++;
-  clearTimeout(logoTimer);
-  logoTimer=setTimeout(()=>logoClicks=0,1500);
-  if(logoClicks>=5){ logoClicks=0; openMJModal(); }
-});
-let invBtnClicks=0, invBtnTimer=null;
+// v2.a3.33 : l'ancien mode Maître du Jeu (code secret, panneau, forcer Artefact, ajout d'objet) est SUPPRIMÉ partout (passoire à triche).
 document.querySelector('.inv-btn').addEventListener('click', function(e){
-  // Ignorer les clics venant de l'intérieur de la sidebar
-  if(document.getElementById('sidebar').contains(e.target)) return;
-  invBtnClicks++;
-  clearTimeout(invBtnTimer);
-  invBtnTimer=setTimeout(()=>invBtnClicks=0,1500);
-  if(invBtnClicks>=5){ invBtnClicks=0; openMJModal(); return; }
+  if(document.getElementById('sidebar').contains(e.target)) return;   // ignorer les clics venant de l'intérieur de la sidebar
   openSidebar();
 },{capture:true});
-document.getElementById('secret-zone').addEventListener('click',openMJModal);
 
-function checkMJCode(){
-  const v=document.getElementById('mj-input').value;
-  if(v.length===4){
-    if(v==='8416'){
-      closeModal(); state.mjActive=true;
-      document.getElementById('mj-panel').classList.add('show');
-      document.getElementById('force-legendary').checked=state.forceLegendary;
-      showToast('⚙ Mode Maître du Jeu activé');
-    } else {
-      document.getElementById('mj-input').value='';
-      document.getElementById('mj-input').style.borderColor='rgba(239,68,68,.5)';
-      setTimeout(()=>document.getElementById('mj-input').style.borderColor='',800);
-    }
-  }
-}
-function closeMJPanel(){
-  document.getElementById('mj-panel').classList.remove('show');
-  state.mjActive=false;
-  showToast('Mode MJ désactivé');
-}
-function mjRenamePseudo(){
-  const np = prompt('Nouveau pseudo (2–15 caractères) :', state.pseudo||'');
-  if(np === null) return;
-  const trimmed = np.trim();
-  if(trimmed.length < 2 || trimmed.length > 15){
-    showToast('❌ Pseudo invalide (2–15 caractères)'); return;
-  }
-  state.pseudo = trimmed; saveState();
-  renderInventory();
-  showToast('✎ Pseudo mis à jour : ' + trimmed);
-}
-
-function mjAddItem(){
-  if(!loots || !loots.length){ showToast('❌ data.js non chargé'); return; }
-  const query = prompt('Nom de l\'objet à ajouter (recherche partielle) :');
-  if(!query) return;
-  const matches = loots.filter(l => l.split('|')[0].toLowerCase().includes(query.toLowerCase()));
-  if(!matches.length){ showToast('❌ Aucun objet trouvé pour : ' + query); return; }
-  const display = matches.slice(0, 8);
-  let msg = display.map((l,i) => (i+1) + '. ' + l.split('|')[0]).join('\n');
-  if(matches.length > 8) msg += '\n… (' + (matches.length-8) + ' autres, affinez la recherche)';
-  const raw = prompt('Résultats :\n' + msg + '\n\nNuméro à ajouter (1-' + display.length + ') :');
-  if(raw === null) return;
-  const idx = parseInt(raw);
-  if(isNaN(idx) || idx < 1 || idx > display.length){ showToast('❌ Choix invalide (1-' + display.length + ')'); return; }
-  const lootStr = display[idx-1];
-  const name = lootStr.split('|')[0];
-  state.inventory[lootStr] = (state.inventory[lootStr]||0) + 1;
-  if(!state.mjAdded) state.mjAdded = [];
-  state.mjAdded.push({ name, ts: Date.now() });
-  saveState(); renderInventory();
-  showToast('⚙ MJ : "' + name + '" ajouté');
-}
-
-function closeModal(){ document.getElementById('modal').classList.remove('show'); }
-function mjResetKeys(){ state.keys=MAX_KEYS; state.lastRegen=Date.now(); saveState(); updateTimer(); document.getElementById('open-btn').disabled=false; showToast('🔑 Clés rechargées !'); }
-function updateForceLegendary(){ state.forceLegendary=document.getElementById('force-legendary').checked; saveState(); showToast(state.forceLegendary?'☆ Prochain drop : ARTEFACT forcé':'Drop aléatoire rétabli'); }
 
 // ============================================================
 // TOAST
@@ -915,7 +1083,6 @@ function showToast(msg, ms){
   toastTimer=setTimeout(()=>t.classList.remove('show'),ms||2800);
 }
 
-document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal(); });
 
 
 
@@ -969,11 +1136,11 @@ window.onload = function() {
 
 let _booted = false, _authPending = false;
 function bootApp(){
-  if (_booted) { updateTimer(); document.getElementById('open-btn').disabled = state.keys <= 0; runPendingKeyFx(); return; }
+  if (_booted) { updateTimer(); document.getElementById('open-btn').disabled = !canOpen(); runPendingKeyFx(); return; }
   _booted = true;
   updateTimer();
   setInterval(updateTimer, 1000);
-  document.getElementById('open-btn').disabled = state.keys <= 0;
+  document.getElementById('open-btn').disabled = !canOpen();
   runPendingKeyFx();
   document.getElementById('card-area').style.display = 'none';
   document.getElementById('chest-wrap').style.display = 'flex';
@@ -1023,7 +1190,7 @@ mentions: {
     },
     confidentialite: {
         title: "Confidentialité & Cookies",
-        body: "<p>Conformément au RGPD, nous veillons à la protection de vos données. L'application n'utilise <strong>aucun traceur publicitaire tiers</strong>.</p><p><strong>Données collectées :</strong> L'utilisation de Firebase Auth implique la gestion de votre identifiant de connexion. Votre progression et vos clés sont synchronisées via votre compte. Si vous activez les notifications (Options), un jeton technique de votre appareil et les heures prévues de vos rappels (clés rechargées, clé du Clicker) sont enregistrés dans votre compte et utilisés uniquement pour vous envoyer ces notifications, via le service Google Firebase Cloud Messaging. Vous pouvez les désactiver à tout moment dans Options (le jeton est alors supprimé).</p><p><strong>Vos droits :</strong> Vous pouvez à tout moment effacer l'intégralité de vos données et réinitialiser votre profil directement depuis les paramètres de l'application.</p>"
+        body: "<p>Conformément au RGPD, nous veillons à la protection de vos données. L'application n'utilise <strong>aucun traceur publicitaire tiers</strong>.</p><p><strong>Données collectées :</strong> L'utilisation de Firebase Auth implique la gestion de votre identifiant de connexion. Votre progression et vos clés sont synchronisées via votre compte. Dans le Clicker, des statistiques de jeu (totaux d'Éther et de Sagesse gagnés, nombre de clics et de sorts lancés, temps de jeu, records et dates de progression) sont aussi enregistrées dans votre compte ; elles servent uniquement au jeu (équilibrage, défis, quêtes) et jamais à de la publicité. Si vous activez les notifications (Options), un jeton technique de votre appareil et les heures prévues de vos rappels (clés rechargées, clé du Clicker) sont enregistrés dans votre compte et utilisés uniquement pour vous envoyer ces notifications, via le service Google Firebase Cloud Messaging. Vous pouvez les désactiver à tout moment dans Options (le jeton est alors supprimé).</p><p><strong>Vos droits :</strong> Vous pouvez à tout moment effacer l'intégralité de vos données et réinitialiser votre profil directement depuis les paramètres de l'application.</p>"
     },
     accessibilite: {
         title: "Accessibilité",
@@ -1031,6 +1198,8 @@ mentions: {
     }
 };
 
+// Lien direct depuis le pied de page du clicker : ../?legal=mentions|confidentialite|accessibilite
+document.addEventListener('DOMContentLoaded', () => { const t = new URLSearchParams(location.search).get('legal'); if (t && typeof LEGAL_TEXTS !== 'undefined' && LEGAL_TEXTS[t]) { history.replaceState(null, '', location.pathname); setTimeout(() => openLegalModal(t), 600); } });
 function openLegalModal(type) {
     const modal = document.getElementById('legal-modal');
     const title = document.getElementById('legal-modal-title');
@@ -1124,9 +1293,74 @@ document.getElementById("google-login-btn")?.addEventListener("click", () => {
 
 async function saveGameDataToCloud() { return syncState('manual'); }      // ancien nom conservé : tout passe par syncState()
 
+// ============================================================
+// PTU (test public, canal « ptu ») — le compte PTU est séparé du compte live (collections ptu_*, clés locales ptu-*).
+// À la 1re entrée : le joueur choisit « copier mon compte live » (lecture SEULE du live, une seule fois) ou « repartir de zéro ».
+// Il peut se réinitialiser à tout moment (Options). Aucune donnée ne repart vers le live : récompenses par codes / skins.
+// ★ PTU_ENTRY_MODE (éditable) : 'ask' = le joueur choisit · 'copy' = copie imposée · 'zero' = départ à zéro imposé (selon le test voulu).
+// ============================================================
+const PTU_ENTRY_MODE = 'ask';
+let _ptuSeed = null;
+function ptuAsk(hasLive) {
+  return new Promise(res => {
+    const m = document.getElementById('ptu-modal'); if (!m) return res('zero');
+    document.getElementById('ptu-copy').disabled = !hasLive;
+    document.getElementById('ptu-nolive').style.display = hasLive ? 'none' : 'block';
+    const done = k => { m.style.display = 'none'; res(k); };
+    document.getElementById('ptu-copy').onclick = () => done('copy');
+    document.getElementById('ptu-zero').onclick = () => done('zero');
+    m.style.display = 'flex';
+  });
+}
+async function ptuEntryGate(uid) {
+  try {
+    const ref = window.doc(window.db, CHANNEL.col('players'), uid);
+    const mine = await window.getDoc(ref);
+    if (mine.exists() && mine.data().state) return;                     // compte PTU déjà créé
+    let live = null;                                                    // LECTURE SEULE du live (jamais d'écriture : garde-fou channel.js)
+    try { const ls = await window.getDoc(window.doc(window.db, 'players', uid)); live = ls.exists() ? ls.data() : null; } catch (e) { console.warn('PTU : lecture du live impossible', e.code || e); }
+    const hasLive = !!(live && live.state);
+    let mode = PTU_ENTRY_MODE === 'ask' ? await ptuAsk(hasLive) : PTU_ENTRY_MODE;
+    if (mode === 'copy' && !hasLive) mode = 'zero';
+    if (mode === 'copy') {
+      const st = unpackState(live.state); delete st.uid; delete st.rev; delete st.savedAt; delete st.schema;
+      _ptuSeed = st;
+      if (live.clicker && live.clicker.json) { try { await window.setDoc(ref, { clicker: live.clicker }, { merge: true }); } catch (e) { console.warn('PTU : copie du clicker', e); } }
+    } else {
+      _ptuSeed = Object.assign(freshState(), { pseudo: (live && (live.pseudo || (live.state && live.state.pseudo))) || '' });
+    }
+    if (_ptuSeed && !_ptuSeed.pseudo && live) _ptuSeed.pseudo = live.pseudo || '';
+  } catch (e) { console.error('PTU : entrée', e); }
+}
+function confirmPtuReset() {
+  const modal = document.getElementById('profile-action-modal'), title = document.getElementById('profile-modal-title'), body = document.getElementById('profile-modal-body');
+  const inputWrap = document.getElementById('profile-modal-input-wrap'), input = document.getElementById('profile-modal-confirm-input'), btn = document.getElementById('profile-modal-confirm-btn');
+  if (!(modal && title && body && btn)) return;
+  title.textContent = '🧪 Réinitialiser mon compte PTU';
+  body.innerHTML = 'Ton compte <b>PTU</b> sera effacé (objets, clés, clicker de CE test), puis tu choisiras à nouveau : copier ton live ou repartir de zéro.<br><b>Ton compte live n\'est pas touché.</b><br><br>Tape <b>REINITIALISER</b> pour confirmer :';
+  if (inputWrap) inputWrap.style.display = 'block'; if (input) input.value = '';
+  btn.textContent = 'Réinitialiser le PTU'; btn.className = 'share-btn share-btn-danger'; btn.onclick = executePtuReset; modal.style.display = 'flex';
+}
+async function executePtuReset() {
+  const input = document.getElementById('profile-modal-confirm-input');
+  if (!CHANNEL.ptu) return;                                            // sécurité : n'existe qu'en PTU
+  if (!input || input.value.trim().toUpperCase() !== 'REINITIALISER') { showToast('❌ Tape REINITIALISER pour confirmer.'); return; }
+  closeProfileActionModal(); window._ptuResetting = true;
+  try {
+    const u = window.auth && window.auth.currentUser;
+    if (u && window.deleteDoc) {
+      await window.deleteDoc(window.doc(window.db, CHANNEL.col('players'), u.uid));
+      try { await window.deleteDoc(window.doc(window.db, CHANNEL.col('leaderboard'), u.uid)); } catch (e) {}
+    }
+    CHANNEL.clearLocal(); showToast('🧪 Compte PTU réinitialisé…'); setTimeout(() => location.reload(), 900);
+  } catch (e) { window._ptuResetting = false; console.error('PTU reset', e); showToast('❌ Réinitialisation impossible : ' + (e.code || e.message)); }
+}
+
 async function loadGameDataFromCloud(uid) {
   try {
+    if (CHANNEL.ptu) await ptuEntryGate(uid);                // PTU : 1re entrée = choix copie du live / départ à zéro
     const res = await syncState('login');                   // lit le cloud, fusionne avec le local (jamais d'écrasement), écrit le résultat
+    _ptuSeed = null;
     applyVersionUpdate();
     syncLeaderboardDoc();
     claimClickerFragments(res ? res.clickerEarned : 0);
@@ -1137,7 +1371,7 @@ async function loadGameDataFromCloud(uid) {
 
 // --- LEADERBOARD & CLASSEMENT DES MAGES ---
 document.addEventListener('DOMContentLoaded', () => {
-  const lbVisited = localStorage.getItem('arcane-lb-visited');
+  const lbVisited = localStorage.getItem(CHANNEL.lsk('arcane-lb-visited'));
   const btn = document.getElementById('leaderboard-btn');
   if (btn && !lbVisited) {
     btn.classList.add('pulsing');
@@ -1145,11 +1379,12 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 async function openLeaderboardModal() {
+  cst('lb');
   const btn = document.getElementById('leaderboard-btn');
   if (btn) {
     btn.classList.remove('pulsing');
   }
-  localStorage.setItem('arcane-lb-visited', 'true');
+  localStorage.setItem(CHANNEL.lsk('arcane-lb-visited'), 'true');
 
   const modal = document.getElementById('leaderboard-modal');
   const listContainer = document.getElementById('leaderboard-list');
@@ -1175,15 +1410,15 @@ async function openLeaderboardModal() {
 
     const players = [];
     try {                                              // 1) mini-documents publics (léger)
-      const lb = await window.getDocs(window.collection(window.db, 'leaderboard'));
+      const lb = await window.getDocs(window.collection(window.db, CHANNEL.col('leaderboard')));
       lb.forEach(d => {
         if (EXCLUDED_UIDS.includes(d.id)) return;
-        const x = d.data(); players.push({ pseudo: x.pseudo || 'Mage Anonyme', discovered: x.discovered || 0 });
+        const x = d.data(); players.push({ pseudo: x.pseudo || 'Mage Anonyme', discovered: x.discovered || 0, school: x.school || '' });
       });
     } catch (e) { console.warn('Classement : collection leaderboard illisible, repli sur players', e.code || e); }
 
     if (!players.length) {                             // 2) repli (transition) : ancien mode, lit les documents joueurs complets
-      const querySnapshot = await window.getDocs(window.collection(window.db, 'players'));
+      const querySnapshot = await window.getDocs(window.collection(window.db, CHANNEL.col('players')));
       querySnapshot.forEach((docSnap) => {
         const uid = docSnap.id;
         if (EXCLUDED_UIDS.includes(uid)) return;
@@ -1206,10 +1441,12 @@ async function openLeaderboardModal() {
       }
 
       const totalUnique = (typeof loots !== 'undefined' && loots.length) ? loots.length : 464;
+      const TOP_N = 10, me = (state && state.pseudo) ? String(state.pseudo) : '';
       let html = '';
 
       players.forEach((p, index) => {
         const rank = index + 1;
+        const extra = rank > TOP_N ? ' lb-extra' : '';
         const pct = totalUnique > 0 ? Math.round((p.discovered / totalUnique) * 100) : 0;
         let podiumClass = '';
         if (rank === 1) podiumClass = 'podium-1';
@@ -1222,16 +1459,25 @@ async function openLeaderboardModal() {
         else if (rank === 3) rankDisplay = '🥉 3';
 
         html += `
-          <div class="lb-row ${podiumClass}">
+          <div class="lb-row ${podiumClass}${extra}${me && p.pseudo === me ? ' lb-me' : ''}"${extra ? ' hidden' : ''}>
             <div class="lb-rank">${rankDisplay}</div>
-            <div class="lb-pseudo" title="${escapeLeaderboardHtml(p.pseudo)}">${escapeLeaderboardHtml(p.pseudo)}</div>
+            <div class="lb-pseudo" title="${escapeLeaderboardHtml(p.pseudo)}">${schoolDot(p.school)}${escapeLeaderboardHtml(p.pseudo)}</div>
             <div class="lb-score">${p.discovered} / ${totalUnique} obj.</div>
             <div class="lb-percent">${pct}%</div>
           </div>
         `;
       });
 
+      if (players.length > TOP_N) html += '<button type="button" class="lb-more" id="lb-more">Voir le classement entier (' + players.length + ' mages)</button>';
       listContainer.innerHTML = html;
+      const more = document.getElementById('lb-more');
+      if (more) more.onclick = () => {                 // déplie / replie les rangs 11+ (le haut de la liste reste en place)
+        const open = more.dataset.open !== '1';
+        listContainer.querySelectorAll('.lb-extra').forEach(r => { r.hidden = !open; });
+        more.dataset.open = open ? '1' : '0';
+        more.textContent = open ? 'Réduire au Top 10' : 'Voir le classement entier (' + players.length + ' mages)';
+        if (!open) listContainer.scrollTop = 0;
+      };
     }
   } catch (err) {
     console.error("Erreur chargement leaderboard:", err);
@@ -1257,11 +1503,12 @@ function escapeLeaderboardHtml(str) {
 
 // PONT CLICKER → FRAGMENTS (idempotent : earned − déjà réclamé)
 function claimClickerFragments(cloudEarned) {
+  // statistiques : voir cst('ckFr') plus bas
   let earned = cloudEarned || 0;
-  try { const c = JSON.parse(localStorage.getItem('coffre-clicker') || '{}'); earned = Math.max(earned, (c.fr && c.fr.earned) || 0); } catch (e) {}
+  try { const c = JSON.parse(localStorage.getItem(CHANNEL.lsk('coffre-clicker')) || '{}'); earned = Math.max(earned, (c.fr && c.fr.earned) || 0); } catch (e) {}
   const d = earned - (state.clickerClaimed || 0);
   if (d <= 0) return;
-  state.clickerClaimed = earned;
+  state.clickerClaimed = earned; cst('ckFr', d);
   state.fragments = (state.fragments || 0) + d;
   let k = 0;
   while (state.fragments >= FRAGS_PER_KEY) { state.fragments -= FRAGS_PER_KEY; state.keys++; k++; }
@@ -1320,6 +1567,175 @@ function runPendingKeyFx(){
 // --- PROFIL UTILISATEUR & GESTION DU COMPTE ---
 let isProfileOpen = false;
 
+// Carte d'en-tête du menu Profil : pseudo + progression du codex
+function refreshProfileHero() {
+  try {
+    const n = document.getElementById('pf-name'), sub = document.getElementById('pf-sub'), bar = document.getElementById('pf-bar-fill');
+    if (!n) return;
+    const total = (typeof loots !== 'undefined' && loots.length) || 0;
+    const disc = Object.keys(state.inventory || {}).filter(k => (state.inventory[k] || 0) > 0).length;
+    n.textContent = state.pseudo || 'Mage Anonyme';
+    if (sub) sub.textContent = disc + (total ? ' / ' + total : '') + ' objets découverts';
+    if (bar) bar.style.width = (total ? Math.round(disc / total * 100) : 0) + '%';
+  } catch (e) {}
+  refreshSchoolBadge();
+}
+// Badge d'école (clicker) : lu dans la sauvegarde locale du clicker (sp.school / sp.rank), affiché une fois l'école choisie (rang ≥ 2)
+const SCHOOL_BADGE = { evo: ['Évocation', 25, 'M13 2L4 14h7l-1 8 9-12h-7z'], enc: ['Enchantement', 320, 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z'], ill: ['Illusion', 190, 'M4 4l7 5-3 4 4 7M20 4l-7 5 3 4-4 7'], nec: ['Nécromancie', 350, 'M16 3a9 9 0 1 0 5 12A7 7 0 0 1 16 3zM6 20L20 6'], abj: ['Abjuration', 215, 'M12 2l8 5v10l-8 5-8-5V7z'], div: ['Divination', 270, 'M2 12c4-7 16-7 20 0-4 7-16 7-20 0zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'], tra: ['Transmutation', 45, 'M6 3h12M6 21h12M7 3c0 6 10 6 10 12v6M17 3c0 6-10 6-10 12v6'], con: ['Conjuration', 150, 'M12 3a9 9 0 1 1-9 9M12 7a5 5 0 1 1-5 5M12 11a1 1 0 1 1-1 1'] };
+function refreshSchoolBadge() {
+  try {
+    const el = document.getElementById('pf-school'); if (!el) return;
+    const sp = clickerSp(), b = SCHOOL_BADGE[sp.school];
+    if (!b) { el.hidden = true; return; }
+    const rk = Math.max(1, Math.min(6, sp.rank | 0)), ro = ['I', 'II', 'III', 'IV', 'V', 'VI'][rk - 1], b2 = SCHOOL_BADGE[sp.school2];
+    el.style.setProperty('--h', b[1]); el.textContent = b[0] + (b2 ? ' · ' + b2[0] : '') + ' — Rang ' + ro; el.hidden = false;
+  } catch (e) {}
+  applyPerso();
+}
+// ---- PERSONNALISATION (v2.a3.20) : sigil du profil, coffre et fond aux couleurs de son école. Choix limités aux écoles choisies au clicker (sp.school / sp.school2). Stocké sur l'appareil (PAS dans state : pas de risque pour syncState) ; synchro cloud = plus tard.
+const PERSO_KEY = CHANNEL.lsk('coffre-perso');            // ancien stockage local (v2.a3.21) : migré une fois vers state.perso (ts = 1 → le cloud l'emporte)
+let _ckCloud = null;                                         // sauvegarde clicker lue dans le document cloud (syncState) : sert sur un appareil où le clicker n'a pas encore tourné
+const ckRank = o => o ? [(o.rz || 0), (o.spV || 0)] : [-1, -1];
+const clickerSp = () => {
+  let L = null; try { L = JSON.parse(localStorage.getItem(CHANNEL.lsk('coffre-clicker')) || 'null'); } catch (e) {}
+  const a = ckRank(L), b = ckRank(_ckCloud), X = (b[0] > a[0] || (b[0] === a[0] && b[1] > a[1])) ? _ckCloud : L;
+  return (X && X.sp) || {};
+};
+const PERSO0 = { sigil: 'default', chest: 'default', bg: 'default', skin: 'default' };
+const getPerso = () => {
+  if (state.perso) return Object.assign({}, PERSO0, state.perso);
+  try { const o = JSON.parse(localStorage.getItem(PERSO_KEY) || 'null'); if (o) { state.perso = Object.assign({}, PERSO0, o, { ts: 1 }); return state.perso; } } catch (e) {}
+  return Object.assign({}, PERSO0);
+};
+const unlockedSchools = () => { const sp = clickerSp(); return [sp.school, sp.school2].filter((k, i, a) => k && SCHOOL_BADGE[k] && a.indexOf(k) === i); };
+// ★ DÉBLOCAGES (v2.a3.27) : Sceau = école choisie · Couleur & halo du coffre + Fond = examen du rang III réussi (rang ≥ 4) · Skin de coffre d'école = examen du rang VI (rang ≥ 7 : pas encore jouable)
+const SKIN_RANK = 7, COLOR_RANK = 4;
+const rankNow = () => clickerSp().rank | 0;
+const skinUnlocked = () => rankNow() >= SKIN_RANK ? unlockedSchools() : [];
+const colorUnlocked = () => rankNow() >= COLOR_RANK ? unlockedSchools() : [];
+// Objets d'ÉVÈNEMENT (non liés aux écoles, jamais retirés) : { id: [nom, teinte] }
+const EVENT_ITEMS = { beta: ['Bêta-testeur', 28] };
+const ownedEvents = () => (state.events || []).filter(k => EVENT_ITEMS[k]);
+function grantEvents() { if (CHANNEL.ptu && (state.events || []).indexOf('beta') < 0) { state.events = (state.events || []).concat('beta'); saveState(); } }   // PTU : tout bêta-testeur reçoit le coffre « Bêta-testeur »
+const schoolDot = k => SCHOOL_BADGE[k] ? '<svg class="lb-sc" viewBox="0 0 24 24" style="--h:' + SCHOOL_BADGE[k][1] + '" aria-label="' + SCHOOL_BADGE[k][0] + '"><title>' + SCHOOL_BADGE[k][0] + '</title><circle cx="12" cy="12" r="11" /><path d="' + SCHOOL_BADGE[k][2] + '"/></svg>' : '';
+// Coffre d'école (rang 6) : SVG sur mesure par école (corps teinté, sangles et clous d'or, médaillon au glyphe, gemme qui pulse)
+// ============================================================
+// DA « TRAIT RUNIQUE » (référence de TOUS les coffres, v2.a3.29) : la géométrie EXACTE du coffre d'origine (#chest-svg : base 100×50 rx 8, couvercle 100×44,
+// arche, bandeau, serrure + trou de serrure en dégradé, 4 clous, 2 lignes de runes). Aplats sombres, traits FINS (1–1,5 px) translucides, remplissages
+// très légers (.08–.3), une seule touche de dégradé (serrure), runes en texte. INTERDIT : reflets brillants, volumes « bulle », dorures épaisses,
+// formes rondes gonflées. Le halo vient du CSS (drop-shadow), pas du dessin. Un thème = une palette + 1 motif discret au trait.
+// ============================================================
+function chestRuneSvg(o) {   // o = { id, b1, b2, l1, l2, a1, a2, c (rgb du trait), d (rgb secondaire), r1 (runes base), r2 (runes couvercle), motif }
+  const C = a => 'rgba(' + o.c + ',' + a + ')', D = a => 'rgba(' + o.d + ',' + a + ')';
+  return '<defs><linearGradient id="' + o.id + '1" x1="0" y1="0" x2="1" y2="1"><stop stop-color="' + o.b1 + '"/><stop offset="1" stop-color="' + o.b2 + '"/></linearGradient>'
+    + '<linearGradient id="' + o.id + '2" x1="0" y1="0" x2="0" y2="1"><stop stop-color="' + o.l1 + '"/><stop offset="1" stop-color="' + o.l2 + '"/></linearGradient>'
+    + '<linearGradient id="' + o.id + '3" x1="0" y1="0" x2="1" y2="0"><stop stop-color="' + o.a1 + '"/><stop offset="1" stop-color="' + o.a2 + '"/></linearGradient></defs>'
+    + '<rect x="20" y="72" width="100" height="50" rx="8" fill="url(#' + o.id + '1)" stroke="' + C(.4) + '" stroke-width="1.5"/>'
+    + '<rect x="20" y="32" width="100" height="44" rx="8" fill="url(#' + o.id + '2)" stroke="' + C(.4) + '" stroke-width="1.5"/>'
+    + '<path d="M20 60 Q70 20 120 60" fill="' + C(.08) + '" stroke="' + C(.3) + '" stroke-width="1"/>'
+    + (o.motif || '')
+    + '<rect x="20" y="68" width="100" height="8" fill="' + C(.15) + '" stroke="' + C(.3) + '" stroke-width="1"/>'
+    + '<rect x="58" y="60" width="24" height="18" rx="4" fill="' + C(.2) + '" stroke="' + C(.6) + '" stroke-width="1.5"/>'
+    + '<circle cx="70" cy="67" r="5" fill="none" stroke="url(#' + o.id + '3)" stroke-width="2"/><rect x="68" y="69" width="4" height="5" rx="1" fill="url(#' + o.id + '3)"/>'
+    + '<circle cx="34" cy="96" r="4" fill="' + C(.3) + '" stroke="' + C(.5) + '" stroke-width="1"/><circle cx="106" cy="96" r="4" fill="' + C(.3) + '" stroke="' + C(.5) + '" stroke-width="1"/>'
+    + '<circle cx="34" cy="46" r="3" fill="' + D(.3) + '" stroke="' + D(.5) + '" stroke-width="1"/><circle cx="106" cy="46" r="3" fill="' + D(.3) + '" stroke="' + D(.5) + '" stroke-width="1"/>'
+    + '<text class="cr-rune" x="70" y="110" text-anchor="middle" fill="' + C(.45) + '" font-size="12" font-family="serif">' + o.r1 + '</text>'
+    + '<text class="cr-rune2" x="70" y="52" text-anchor="middle" fill="' + D(.4) + '" font-size="10" font-family="serif">' + o.r2 + '</text>';
+}
+// Coffre « Bêta-testeur » (Trait Runique, orange légendaire) : motif = plan d'essai (lignes de cote en pointillés, repères d'angle) — un coffre « en prototype »
+function chestBetaSvg() {
+  // Rouages au TRAIT (contour fin translucide, aucun volume) aux deux coins du couvercle, qui tournent en sens inverse ; plan d'essai en pointillés ; coins renforcés (coffre d'évènement)
+  const gear = (x, y, cls) => { let t = ''; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, c = Math.cos(a), sn = Math.sin(a); t += 'M' + (x + c * 6.2).toFixed(2) + ' ' + (y + sn * 6.2).toFixed(2) + 'L' + (x + c * 8.4).toFixed(2) + ' ' + (y + sn * 8.4).toFixed(2); }
+    return '<g class="cb-gear ' + cls + '" style="transform-origin:' + x + 'px ' + y + 'px"><circle cx="' + x + '" cy="' + y + '" r="6.2" fill="rgba(249,115,22,.1)" stroke="rgba(251,191,36,.55)" stroke-width="1"/><path d="' + t + '" stroke="rgba(251,191,36,.55)" stroke-width="1.6" stroke-linecap="round"/><circle cx="' + x + '" cy="' + y + '" r="2.2" fill="none" stroke="rgba(249,115,22,.6)" stroke-width="1"/></g>'; };
+  return chestRuneSvg({ id: 'cb', b1: '#24120a', b2: '#110803', l1: '#3d1d0a', l2: '#24120a', a1: '#f97316', a2: '#fbbf24', c: '249,115,22', d: '251,191,36', r1: 'ᛒᛖᛏ', r2: '✦ β ✦',
+    motif: '<g fill="none" stroke="rgba(251,191,36,.22)" stroke-width=".8" stroke-dasharray="2 2"><path d="M26 84h88M26 116h88M44 76v42M96 76v42"/></g>'
+      + '<g fill="none" stroke="rgba(251,191,36,.45)" stroke-width="1"><path d="M20 82h8v-8M120 82h-8v-8M20 114h8v8M120 114h-8v8"/></g>'
+      + gear(34, 46, 'l') + gear(106, 46, 'r') + '<path d="M40.5 46h4M95.5 46h4" stroke="rgba(251,191,36,.35)" stroke-width="1" stroke-dasharray="1.5 1.5"/>' });
+}
+function chestSkinSvg(h, glyph) {
+  const B = (l, a) => 'hsl(' + h + ' ' + a + '% ' + l + '%)';
+  return '<defs><linearGradient id="sk1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="' + B(30, 55) + '"/><stop offset="1" stop-color="' + B(11, 60) + '"/></linearGradient>'
+    + '<linearGradient id="sk2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + B(40, 55) + '"/><stop offset="1" stop-color="' + B(18, 58) + '"/></linearGradient>'
+    + '<linearGradient id="sk3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff1b0"/><stop offset=".5" stop-color="#d4af37"/><stop offset="1" stop-color="#8a6a1d"/></linearGradient>'
+    + '<radialGradient id="sk4" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="' + B(72, 95) + '"/><stop offset="1" stop-color="' + B(34, 80) + '"/></radialGradient></defs>'
+    + '<ellipse cx="70" cy="126" rx="48" ry="6" fill="rgba(0,0,0,.45)"/>'
+    + '<rect x="20" y="72" width="100" height="50" rx="8" fill="url(#sk1)" stroke="url(#sk3)" stroke-width="1.6"/>'
+    + '<path d="M20 76V54Q20 28 70 28Q120 28 120 54V76Z" fill="url(#sk2)" stroke="url(#sk3)" stroke-width="1.6" stroke-linejoin="round"/>'
+    + '<path d="M26 54Q30 36 70 34" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="2" stroke-linecap="round"/>'
+    + '<rect x="35" y="31" width="7" height="91" rx="2" fill="url(#sk3)" opacity=".92"/><rect x="98" y="31" width="7" height="91" rx="2" fill="url(#sk3)" opacity=".92"/>'
+    + '<rect x="20" y="67" width="100" height="9" fill="url(#sk3)" opacity=".95"/><rect x="20" y="67" width="100" height="2" fill="rgba(255,255,255,.45)"/>'
+    + '<g fill="#fff1b0" stroke="#8a6a1d" stroke-width=".6"><circle cx="38.5" cy="44" r="2"/><circle cx="101.5" cy="44" r="2"/><circle cx="38.5" cy="100" r="2"/><circle cx="101.5" cy="100" r="2"/><circle cx="38.5" cy="114" r="2"/><circle cx="101.5" cy="114" r="2"/></g>'
+    + '<circle cx="70" cy="49" r="12" fill="' + B(10, 60) + '" stroke="url(#sk3)" stroke-width="1.8"/><circle cx="70" cy="49" r="9" fill="none" stroke="' + B(65, 90) + '" stroke-opacity=".5" stroke-width=".8"/>'
+    + '<g transform="translate(61.3 40.3) scale(.73)"><path d="' + glyph + '" fill="' + B(70, 90) + '" fill-opacity=".25" stroke="' + B(85, 100) + '" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>'
+    + '<rect x="56" y="70" width="28" height="22" rx="5" fill="url(#sk3)" stroke="#8a6a1d" stroke-width="1"/><circle class="sk-gem" cx="70" cy="79" r="5" fill="url(#sk4)" stroke="#fff1b0" stroke-width=".8"/><rect x="68.6" y="82" width="2.8" height="6" rx="1" fill="' + B(10, 60) + '"/>'
+    + '<path d="M26 118Q70 124 114 118" fill="none" stroke="' + B(60, 90) + '" stroke-opacity=".5" stroke-width="1.2"/>';
+}
+// Contraste WCAG (luminance relative) : le fond teinté reste très sombre, le texte clair → on vérifie ≥ 4,5 pour le texte atténué
+const hsl2rgb = (h, s, l) => { s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))); return [f(0), f(8), f(4)].map(v => Math.round(v * 255)); };
+const lum = ([r, g, b]) => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
+const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+function bgPalette(h) {            // fond très sombre + texte clair teinté ; on éclaircit le texte atténué jusqu'à ≥ 4,5:1 sur le fond ET la surface
+  const bg = hsl2rgb(h, 45, 4), surf = hsl2rgb(h, 38, 8); let l = 66, dim;
+  do { dim = hsl2rgb(h, 16, l); l += 2; } while ((contrast(dim, bg) < 4.5 || contrast(dim, surf) < 4.5) && l < 95);
+  return { bg: 'hsl(' + h + ' 45% 4%)', surface: 'hsl(' + h + ' 38% 8%)', glass: 'hsla(' + h + ',38%,10%,.74)', border: 'hsla(' + h + ',70%,60%,.22)', text: 'hsl(' + h + ' 30% 95%)', dim: 'hsl(' + h + ' 16% ' + (l - 2) + '%)', ratio: Math.min(contrast(dim, bg), contrast(dim, surf)) };
+}
+function applyPerso() {
+  try {
+    const P = getPerso(), R = document.documentElement, un = unlockedSchools(), col = colorUnlocked(), sk = skinUnlocked(), ev = ownedEvents();
+    // validation STRICTE (un choix qui n'est plus débloqué, ex. après une remise à zéro du clicker, revient au défaut sans être effacé)
+    const okS = k => un.indexOf(k) >= 0, okC = k => col.indexOf(k) >= 0 || ev.indexOf(k) >= 0, okK = k => sk.indexOf(k) >= 0 || ev.indexOf(k) >= 0;
+    const hueOf = k => SCHOOL_BADGE[k] ? SCHOOL_BADGE[k][1] : EVENT_ITEMS[k][1];
+    // coffre : skin (remplace le dessin) > couleur & halo (teinte du dessin d'origine)
+    const cs = document.getElementById('chest-svg'); if (cs && cs._def == null) cs._def = cs.innerHTML;
+    if (specialPending() > 0) { /* coffre de l'Artefact en attente : son apparence prime (refreshSpecialChest) */ }
+    else if (okK(P.skin)) { const h = hueOf(P.skin); R.dataset.chest = 'skin'; R.dataset.skin = P.skin; R.style.setProperty('--chh', h); if (cs && cs.dataset.sk !== P.skin) { cs.innerHTML = P.skin === 'beta' ? chestBetaSvg() : chestSkinSvg(h, SCHOOL_BADGE[P.skin][2]); cs.dataset.sk = P.skin; } }
+    else {
+      if (cs && cs.dataset.sk) { cs.innerHTML = cs._def; delete cs.dataset.sk; } delete R.dataset.skin;
+      if (okC(P.chest)) { const h = hueOf(P.chest); R.dataset.chest = P.chest; R.style.setProperty('--chh', h); R.style.setProperty('--chr', (h - 270) + 'deg'); } else { delete R.dataset.chest; }
+    }
+    // fond (Bêta-testeur = l'orange légendaire de la PTU, géré en CSS)
+    const VARS = ['--bg', '--surface', '--glass', '--border', '--text', '--text-dim'];
+    if (okC(P.bg) && P.bg === 'beta') { R.dataset.bg = 'beta'; VARS.forEach(x => R.style.removeProperty(x)); }
+    else if (okC(P.bg)) { const h = hueOf(P.bg), q = bgPalette(h); R.dataset.bg = P.bg; R.style.setProperty('--bgh', h); [['--bg', q.bg], ['--surface', q.surface], ['--glass', q.glass], ['--border', q.border], ['--text', q.text], ['--text-dim', q.dim]].forEach(x => R.style.setProperty(x[0], x[1])); R.dataset.bgRatio = q.ratio.toFixed(2); }
+    else { delete R.dataset.bg; VARS.forEach(x => R.style.removeProperty(x)); }
+    // sceau du profil : dégradés recolorés + glyphe de l'école à la place du buste
+    const g = document.getElementById('pfg1'), g3 = document.getElementById('pfg3'), ring = document.getElementById('pf-ring'), svg = document.querySelector('.pf-sigil');
+    if (g && g3 && svg) {
+      const on = okS(P.sigil), h = on ? SCHOOL_BADGE[P.sigil][1] : null, st = g.querySelectorAll('stop'), s3 = g3.querySelectorAll('stop');
+      st[0].setAttribute('stop-color', on ? 'hsl(' + h + ' 62% 30%)' : '#4c1d95'); st[1].setAttribute('stop-color', on ? 'hsl(' + h + ' 55% 9%)' : '#14112e');
+      s3[0].setAttribute('stop-color', on ? 'hsl(' + h + ' 90% 80%)' : '#c4b5fd'); s3[1].setAttribute('stop-color', on ? 'hsl(' + h + ' 80% 60%)' : '#8b5cf6');
+      if (ring) ring.setAttribute('stroke', on ? 'hsla(' + h + ',90%,75%,.55)' : 'rgba(167,139,250,.45)');
+      svg.style.filter = on ? 'drop-shadow(0 0 10px hsla(' + h + ',90%,60%,.65))' : '';
+      svg.querySelectorAll('.pf-fig').forEach(e => { e.style.display = on ? 'none' : ''; });
+      let gl = document.getElementById('pf-glyph'); if (gl) gl.remove();
+      if (on) { gl = document.createElementNS('http://www.w3.org/2000/svg', 'g'); gl.id = 'pf-glyph'; gl.setAttribute('transform', 'translate(17.5 17.5) scale(1.22)'); gl.innerHTML = '<path d="' + SCHOOL_BADGE[P.sigil][2] + '" fill="hsla(' + h + ',90%,70%,.18)" stroke="url(#pfg2)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'; svg.appendChild(gl); }
+    }
+  } catch (e) {}
+}
+function setPerso(k, v) { cst('perso'); cst('perso.' + k); const P = getPerso(); P[k] = v; P.ts = Date.now(); state.perso = P; saveState(); applyPerso(); renderPerso(); }   // state.perso est synchronisé (syncState : le plus récent l'emporte)
+function renderPerso() {
+  const P = getPerso(), un = unlockedSchools(), box = document.getElementById('perso-body'); if (!box) return;
+  const col = colorUnlocked(), sk = skinUnlocked(), ev = ownedEvents(), BETA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 21V7.5C9.5 5 11.2 3.5 13.3 3.5c2.2 0 3.7 1.4 3.7 3.4 0 1.6-1 2.7-2.4 3.1 2 .3 3.3 1.8 3.3 3.8 0 2.5-1.8 4.1-4.3 4.1-1.7 0-3.1-.6-4.1-1.7"/></svg>';
+  const chip = (key, k, lock, why) => {
+    const isEv = !!EVENT_ITEMS[k], h = k === 'default' ? 265 : isEv ? EVENT_ITEMS[k][1] : SCHOOL_BADGE[k][1], nm = k === 'default' ? 'Défaut' : isEv ? EVENT_ITEMS[k][0] : SCHOOL_BADGE[k][0], on = P[key] === k && !lock;
+    const ic = k === 'default' ? '' : isEv ? BETA : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + SCHOOL_BADGE[k][2] + '"/></svg>';
+    return '<button type="button" class="pz-chip' + (on ? ' on' : '') + (lock ? ' lk' : '') + (isEv ? ' ev' : '') + '" style="--h:' + h + '"' + (lock ? ' disabled title="' + why + '"' : ' onclick="setPerso(\'' + key + '\',\'' + k + '\')"') + ' aria-pressed="' + on + '"><i>' + ic + (lock ? '<u>⚿</u>' : '') + '</i><span>' + nm + '</span></button>';
+  };
+  const row = (key, list, okList, why) => '<div class="pz-chips">' + list.map(k => chip(key, k, k !== 'default' && okList.indexOf(k) < 0, why)).join('') + '</div>';
+  const SC = Object.keys(SCHOOL_BADGE), EV = Object.keys(EVENT_ITEMS);
+  const sec = (key, title, sub, okSchool, whySchool, withEv) => '<section class="pz-sec"><h4>' + title + '</h4><p>' + sub + '</p>'
+    + (withEv ? '<h5>École</h5>' : '') + row(key, ['default'].concat(SC), okSchool, whySchool)
+    + (withEv ? '<h5>Spécial &amp; évènement</h5>' + row(key, EV, ev, 'Offert pendant un évènement') : '') + '</section>';
+  box.innerHTML = (un.length ? '' : '<p class="pz-none">Aucune école choisie pour l\'instant : réussis le premier examen à l\'Académie des Arcanes du clicker pour débloquer ton sceau.</p>')
+    + sec('sigil', 'Sceau du profil', 'Le sceau de ton profil prend le glyphe et les couleurs de ton école.', un, 'Se débloque en choisissant cette école à l\'Académie', false)
+    + sec('chest', 'Couleur &amp; halo du coffre', 'Le coffre et son halo aux couleurs de ton école ou évènementiels.', col, 'École : se débloque avec l\'examen du rang III', true)
+    + sec('bg', 'Fond', 'La nuit s\'éclaire aux couleurs de ton école ou de l\'évènement.', col, 'École : se débloque avec l\'examen du rang III', true)
+    + sec('skin', 'Skin coffre', 'Un coffre sculpté qui remplace le coffre de base.', sk, 'École : se débloque avec l\'examen du rang VI (prochaine mise à jour des sorts)', true);
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applyPerso); else applyPerso();
+function openPerso() { renderPerso(); document.getElementById('perso-modal').style.display = 'flex'; }
+function closePerso() { document.getElementById('perso-modal').style.display = 'none'; }
+
 function toggleProfilePanel() {
   isProfileOpen = !isProfileOpen;
   const invView = document.getElementById('inventory-view');
@@ -1333,7 +1749,9 @@ function toggleProfilePanel() {
     if (profPanel) profPanel.style.display = 'flex';
     if (gridView) gridView.style.display = 'grid';
     if (detailView) detailView.style.display = 'none';
+    const hero0 = document.getElementById('pf-hero'); if (hero0) hero0.style.display = '';
     if (titleText) titleText.textContent = '✦ Profil & Modules';
+    refreshProfileHero();
   } else {
     if (invView) invView.style.display = 'flex';
     if (profPanel) profPanel.style.display = 'none';
@@ -1347,6 +1765,7 @@ function openProfileDetail() {
   const titleText = document.getElementById('sidebar-title-text');
 
   if (gridView) gridView.style.display = 'none';
+  const hero = document.getElementById('pf-hero'); if (hero) hero.style.display = 'none';
   if (detailView) detailView.style.display = 'flex';
   if (titleText) titleText.textContent = '✦ Profil du Mage';
   const pseudoInput = document.getElementById('profile-pseudo-input');
@@ -1359,8 +1778,10 @@ function closeProfileDetail() {
   const titleText = document.getElementById('sidebar-title-text');
 
   if (gridView) gridView.style.display = 'grid';
+  const hero = document.getElementById('pf-hero'); if (hero) hero.style.display = '';
   if (detailView) detailView.style.display = 'none';
   if (titleText) titleText.textContent = '✦ Profil & Modules';
+  refreshProfileHero();
 }
 
 function openPromoCodeModal() {
@@ -1413,7 +1834,7 @@ async function validatePromoCode() {
     }
     const currentUid = currentUser.uid;
 
-    const docRef = window.doc(db, "promo_codes", code);
+    const docRef = window.doc(db, CHANNEL.col("promo_codes"), code);
 
     let keysToAdd = 1;
     await window.runTransaction(db, async (transaction) => {
@@ -1491,6 +1912,7 @@ async function validatePromoCode() {
     msgEl.textContent = `✨ Succès ! +${keysToAdd} clé(s) créditée(s) avec succès.`;
     msgEl.style.color = "#4ade80";
     msgEl.style.fontWeight = "bold";
+    cst('promo'); cst('promoKeys', keysToAdd); saveState();
     showToast(`🎟️ Code validé : +${keysToAdd} clé(s) !`);
   } catch (err) {
     console.error("Erreur promo code:", err);
@@ -1518,7 +1940,7 @@ async function saveProfilePseudo() {
     try {
       const user = window.firebaseAuth.auth.currentUser;
       const { db, doc, setDoc } = window.firebaseAuth;
-      await setDoc(doc(db, "players", user.uid), {
+      await setDoc(doc(db, CHANNEL.col("players"), user.uid), {
         pseudo: newPseudo,
         discovered: Object.keys(state.inventory).filter(k => (state.inventory[k]||0)>0).length,
         updatedAt: new Date().toISOString()
@@ -1618,7 +2040,7 @@ function executeWipeData() {
     return;
   }
   closeProfileActionModal();
-  localStorage.clear();
+  CHANNEL.clearLocal();                              // clés de CE canal seulement (l'autre version, live/PTU, garde les siennes)
   showToast('💥 Données effacées. Réinitialisation...');
   setTimeout(() => window.location.reload(), 1000);
 }
@@ -1626,4 +2048,23 @@ function executeWipeData() {
 function closeProfileActionModal() {
   const modal = document.getElementById('profile-action-modal');
   if (modal) modal.style.display = 'none';
+}
+
+// ============================================================
+// RETOUR NATIF (◁) — chaque fenêtre est déclarée à Nav (nav.js) avec SA fonction de fermeture existante.
+// Ordre = ordre d'empilement : le plus profond en dernier. Une nouvelle fenêtre → ajouter une ligne ici.
+// ============================================================
+if (typeof Nav !== 'undefined') {
+  Nav.add('loot', { open: () => document.getElementById('card-area').style.display === 'block', close: resetToChest });
+  Nav.add('sidebar', { open: () => Nav.hasClass('sidebar', 'open'), close: closeSidebar });
+  Nav.add('profile', { open: () => Nav.hasClass('sidebar', 'open') && isProfileOpen, close: toggleProfilePanel });
+  Nav.add('profile-detail', { open: () => isProfileOpen && Nav.shown('profile-detail-view'), close: closeProfileDetail });
+  Nav.add('options', { open: () => Nav.shown('options-modal'), close: closeOptionsModal });
+  Nav.add('patch', { open: () => Nav.shown('patch-modal'), close: closePatchnotes });
+  Nav.add('leaderboard', { open: () => Nav.shown('leaderboard-modal'), close: closeLeaderboardModal });
+  Nav.add('legal', { open: () => Nav.shown('legal-modal'), close: closeLegalModal });
+  Nav.add('promo', { open: () => Nav.shown('promo-modal'), close: closePromoCodeModal });
+  Nav.add('profile-action', { open: () => Nav.shown('profile-action-modal'), close: closeProfileActionModal });
+  Nav.add('install', { open: () => Nav.shown('install-modal'), close: closeInstallModal });
+  Nav.add('push', { open: () => Nav.shown('push-modal'), close: pushPromptLater });
 }

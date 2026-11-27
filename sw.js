@@ -1,4 +1,8 @@
-const CACHE_NAME = 'arcane-vault-cache-v2.2.0';
+// Canal déduit de l'adresse (comme channel.js) : live = github.io/coffre_des_arcanes/ ; tout le reste = PTU. Les caches PTU portent le préfixe « ptu- » :
+// le Cache Storage est PARTAGÉ par toute l'origine, chaque version ne doit donc jamais supprimer le cache de l'autre.
+const IS_PTU = !(self.location.hostname === 'moulecake.github.io' && /^[/]coffre_des_arcanes[/]/.test(self.location.pathname));
+const CACHE_PREFIX = IS_PTU ? 'ptu-arcane-vault-cache-' : 'arcane-vault-cache-';
+const CACHE_NAME = CACHE_PREFIX + 'v2.3.0';
 // Chemin de base DÉDUIT de l'emplacement du Service Worker (scope) : aucun préfixe de dépôt écrit en dur
 // → fonctionne à l'identique sur /coffre_des_arcanes/ (officiel) et /coffre_des_arcanes_dev/ (test) sans rien changer.
 const BASE = self.registration.scope;                     // ex. https://moulecake.github.io/coffre_des_arcanes/
@@ -10,17 +14,24 @@ const FILES_TO_CACHE = [
   BASE + 'script.js',
   BASE + 'data.js',
   BASE + 'patchnotes.js',
+  BASE + 'nav.js',
+  BASE + 'channel.js',
   BASE + 'clicker/',
   BASE + 'clicker/index.html',
   BASE + 'clicker/style.css',
   BASE + 'clicker/core.js',
   BASE + 'clicker/passives.js',
+  BASE + 'clicker/progress.js',
+  BASE + 'clicker/effects.js',
+  BASE + 'clicker/stats.js',
   BASE + 'clicker/spells.js',
-  BASE + 'android-chrome-192x192.png',
-  BASE + 'android-chrome-512x512.png',
-  BASE + 'apple-touch-icon.png',
-  BASE + 'favicon-32x32.png',
-  BASE + 'favicon-16x16.png',
+  BASE + 'clicker/academy.js',
+  BASE + 'clicker/hud.js',
+  BASE + 'android-chrome-192x192-v2.3.png',
+  BASE + 'android-chrome-512x512-v2.3.png',
+  BASE + 'apple-touch-icon-v2.3.png',
+  BASE + 'favicon-32x32-v2.3.png',
+  BASE + 'favicon-16x16-v2.3.png',
   BASE + 'favicon.ico'
 ];
 
@@ -32,7 +43,8 @@ self.addEventListener('install', event => {
         // On sécurise chaque ajout un par un pour éviter le crash global
         return Promise.all(
           FILES_TO_CACHE.map(url => {
-            return cache.add(url).catch(err => {
+            // cache:'reload' = on ignore le cache HTTP du navigateur (GitHub Pages : max-age=600) → jamais d'anciens fichiers rangés dans le nouveau cache
+            return cache.add(new Request(url, { cache: 'reload' })).catch(err => {
               console.warn(`[Service Worker] Fichier introuvable ignoré du cache : ${url}`, err);
             });
           })
@@ -45,7 +57,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))
+      Promise.all(keys.filter(k => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME).map(k => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
@@ -72,8 +84,8 @@ self.addEventListener('push', event => {
   const title = d.title || 'Le Coffre des Arcanes';
   const options = {
     body: d.body || '',
-    icon: BASE + 'android-chrome-192x192.png',
-    badge: BASE + 'android-chrome-192x192.png',
+    icon: BASE + 'android-chrome-192x192-v2.3.png',
+    badge: BASE + 'android-chrome-192x192-v2.3.png',
     tag: d.tag || 'arcanes',                                          // une notification par type : pas d'empilement
     renotify: true,
     data: { url: d.url || BASE }
@@ -88,7 +100,8 @@ self.addEventListener('push', event => {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || BASE;
+  let url = (event.notification.data && event.notification.data.url) || BASE;
+  try { const u = new URL(url, BASE); url = u.origin === self.location.origin && u.href.startsWith(BASE) ? u.href : BASE; } catch (e) { url = BASE; }   // v2.a3.33 : n'ouvre QUE des pages du Coffre
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
       for (const c of list) { if ('focus' in c) { return c.focus(); } }

@@ -7,12 +7,17 @@
 <!-- LIEN DE L'APPLICATION PWA -->
     <link rel="manifest" href="manifest.json">
     <link rel="icon" href="favicon.ico" sizes="any">
-    <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32-v2.3.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16-v2.3.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-v2.3.png">
     <meta name="theme-color" content="#1a1a2e">
+    <script src="channel.js"></script>
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Coffre des Arcanes">
+    <script>/* installation PWA : l'événement peut partir avant script.js (defer) → on le garde ici */window._bip=null;addEventListener('beforeinstallprompt',function(e){e.preventDefault();window._bip=e;try{window.dispatchEvent(new Event('bip-ready'))}catch(x){}});addEventListener('appinstalled',function(){window._bip=null;window._justInstalled=true;try{window.dispatchEvent(new Event('bip-done'))}catch(x){}});</script>
     <!-- Démarrage rapide : joueur déjà connu sur cet appareil → pas d'écran de connexion au premier affichage (retiré si Firebase dit « non connecté ») -->
-    <script>try{if(JSON.parse(localStorage.getItem('arcane-vault')||'{}').pseudo)document.documentElement.classList.add('fast')}catch(e){}</script>
+    <script>try{if(JSON.parse(localStorage.getItem(CHANNEL.lsk('arcane-vault'))||'{}').pseudo)document.documentElement.classList.add('fast')}catch(e){}</script>
 
     <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;900&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
@@ -21,7 +26,7 @@
     <script type="module">
       import { initializeApp } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-app.js";
       import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js";
-      import { getFirestore, doc, setDoc, getDoc, collection, getDocs, runTransaction, updateDoc } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js";
+      import { getFirestore, doc, setDoc, getDoc, collection, getDocs, runTransaction, updateDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-firestore.js";
 
       const firebaseConfig = {
         apiKey: "AIzaSyBkwZIkmAAuYtZpoVokvhZd5MYlTfkLyww",
@@ -42,34 +47,44 @@
       window.signOut = signOut;
       window.onAuthStateChanged = onAuthStateChanged;
       window.doc = doc;
-      window.setDoc = setDoc;
+      const FS = CHANNEL.wrapFirestore({ setDoc, updateDoc, deleteDoc, runTransaction });   // GARDE-FOU canal : en PTU, aucune écriture hors ptu_*
+      window.setDoc = FS.setDoc;
       window.getDoc = getDoc;
       window.collection = collection;
       window.getDocs = getDocs;
-      window.runTransaction = runTransaction;
-      window.updateDoc = updateDoc;
+      window.runTransaction = FS.runTransaction;
+      window.updateDoc = FS.updateDoc;
+      window.deleteDoc = FS.deleteDoc;
     </script>
 
     <!-- Scripts de l'application -->
     <script src="data.js" defer></script>
     <script src="patchnotes.js" defer></script>
+    <script src="nav.js" defer></script>
     <script src="script.js" defer></script>
 </head>
 <body>
 
 <div class="stars" id="stars"></div>
+<div id="ptu-badge" class="ptu-badge" aria-label="Version de test publique" title="Version de test publique (PTU) : ta progression est séparée du live">PTU</div>
 <div id="flash"></div>
 <!-- ÉCRAN D'ACCUEIL — Profil Joueur & Saisie Pseudo -->
 <div id="welcome-screen">
   <div class="welcome-box">
     <div class="welcome-rune">✦</div>
-    <p class="welcome-sub">Bienvenue à l'Académie des Arcanes !</p>
-    <p class="welcome-sub">Les portes du destin s'ouvrent à ceux qui osent entrer.</p>
+    <p class="welcome-sub">Bienvenue sur le</br><b> Coffre des Arcanes</b></br>
+	Plongez au cœur <b>d'Ashnard</b> pour collectionner <b></br>464 objets magiques</b> !</p>
+    <p class="welcome-sub">Serez-vous l'étudiant(e) en magie qui réunira tous ces objets en premier ?</br>Oserez-vous plonger la main dans le voile éthérique ou lire le grimoire aux pages infinies ?</p>
+    <p class="welcome-sub">Une application totalement gratuite.</p>
+    <p class="welcome-sub">Inscrivez-vous et ouvrez les portes de l'Académie des Arcanes d'Ashnard.</p>
+
     <button id="google-login-btn" class="google-auth-btn">Se connecter avec Google</button>
     <div id="google-account-container" style="display:none; width:100%; flex-direction:column; align-items:center; gap:6px;">
       <span id="user-display-name" class="google-user-badge"></span>
       <a href="javascript:void(0)" class="google-logout-link" onclick="if(window.auth) window.signOut(window.auth)">Se déconnecter</a>
     </div>
+	
+	
 
     <!-- Modale de saisie de pseudo (masquée par défaut tant que non connectée ou si pseudo déjà défini) -->
     <div id="pseudo-modal-container" style="display:none; width:100%; flex-direction:column; gap:12px; margin-top:12px;">
@@ -80,6 +95,21 @@
         <span>⚔ Entrer dans l'Académie</span>
       </button>
     </div>
+	
+	<!-- FOOTER JURIDIQUE DISCRET -->
+
+	<footer class="legal-footer">
+		<p>© 2026 <a href="https://moulecakecorpcie.bolt.host" target="_blank">Moulecake Corporation Company</a>. Tous droits réservés. Une création Coffre des arcanes.</p>
+		<div class="legal-links">
+			<span onclick="openLegalModal('mentions')">Mentions Légales</span> | 
+			<span onclick="openLegalModal('confidentialite')">Confidentialité & Cookies</span> | 
+			<span onclick="openLegalModal('accessibilite')">Accessibilité</span> | 
+			<span onclick="openLegalModal('Version')"> Version : <span id="app-version"></span></span>
+		</div>
+	</footer>
+
+	<!-- (modales légale et classement : une seule copie, en bas de page, valable aussi pour l'écran d'accueil) -->
+<!-- FIN FOOTER -->
 
     <script>
       document.addEventListener('DOMContentLoaded', () => {
@@ -98,7 +128,7 @@
 
 <div id="app">
   <header style="display: flex; flex-direction: column; align-items: center; gap: 14px; width: 100%; text-align: center;">
-    <div class="logo" id="logo-click" style="font-size: 20px;">✦ Coffre des arcanes</div>
+    <div class="logo" style="font-size: 20px;">✦ Coffre des arcanes</div>
     <div class="header-nav-buttons" style="display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; width: 100%;">
       <button id="leaderboard-btn" class="leaderboard-btn" onclick="openLeaderboardModal()" title="Top Mages">🏆</button>
       <button class="inv-btn" onclick="openSidebar()">
@@ -194,17 +224,35 @@
 
   <!-- Vue Profil & Grille 3x3 -->
   <div id="profile-panel" style="display:none; flex-direction:column; flex:1; padding:16px; gap:16px; overflow-y:auto;">
-    <!-- Grille 3x3 du Profil -->
-    <div id="profile-grid-view" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; width:100%;">
-      <!-- Slot 1: Profil -->
-      <button class="profile-slot-btn" onclick="openProfileDetail()">
-        <span class="profile-slot-icon">👤</span>
-        <span class="profile-slot-label">Profil</span>
-      </button>
+    <!-- Carte d'en-tête (pseudo + progression) -->
+    <button type="button" id="pf-hero" class="pf-hero" onclick="openProfileDetail()" aria-label="Ouvrir mon profil">
+      <svg class="pf-sigil" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <linearGradient id="pfg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4c1d95"/><stop offset="1" stop-color="#14112e"/></linearGradient>
+          <linearGradient id="pfg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff1b0"/><stop offset="1" stop-color="#d4af37"/></linearGradient>
+          <radialGradient id="pfg3" cx=".5" cy=".35" r=".7"><stop offset="0" stop-color="#c4b5fd" stop-opacity=".55"/><stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/></radialGradient>
+        </defs>
+        <circle class="pf-halo" cx="32" cy="32" r="30" fill="url(#pfg3)"/>
+        <path d="M32 3.5l24 13.8v27.4L32 58.5 8 44.7V17.3z" fill="url(#pfg1)" stroke="url(#pfg2)" stroke-width="2" stroke-linejoin="round"/>
+        <path id="pf-ring" d="M32 9.5l18.8 10.8v21.4L32 52.5 13.2 41.7V20.3z" fill="none" stroke="rgba(167,139,250,.45)" stroke-width="1"/>
+        <circle class="pf-fig" cx="32" cy="25" r="7" fill="url(#pfg2)"/>
+        <path class="pf-fig" d="M18.5 45c1.6-8 7-12 13.5-12s11.9 4 13.5 12" fill="url(#pfg2)"/>
+        <path class="pf-fig" d="M26.5 22.5a6.5 6.5 0 0 1 4-3" stroke="#fff" stroke-opacity=".7" stroke-width="1.4" stroke-linecap="round" fill="none"/>
+      </svg>
+      <span class="pf-info">
+        <span class="pf-name" id="pf-name">Mage</span>
+        <span class="pf-sub" id="pf-sub">—</span>
+        <span class="pf-school" id="pf-school" hidden></span>
+        <span class="pf-bar"><i id="pf-bar-fill"></i></span>
+      </span>
+      <svg class="pf-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
 
+    <!-- Grille des modules -->
+    <div id="profile-grid-view" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; width:100%;">
       <!-- Slot 2: Code -->
       <button class="profile-slot-btn" onclick="openPromoCodeModal()">
-        <span class="profile-slot-icon">🎟️</span>
+        <span class="profile-slot-icon"><svg class="tix-ic" width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true" style="display:block;"><defs><linearGradient id="tg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff1b0"/><stop offset="1" stop-color="#d4af37"/></linearGradient><linearGradient id="tg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c3aed"/><stop offset="1" stop-color="#1e1b4b"/></linearGradient></defs><path d="M4 9.5A2.5 2.5 0 0 1 6.5 7h19A2.5 2.5 0 0 1 28 9.5V13a3 3 0 0 0 0 6v3.5a2.5 2.5 0 0 1-2.5 2.5h-19A2.5 2.5 0 0 1 4 22.5V19a3 3 0 0 0 0-6z" fill="url(#tg2)" stroke="url(#tg1)" stroke-width="1.4" stroke-linejoin="round"/><path d="M20 8v2.2M20 13.4v2.2M20 18.8V21M20 23.4V25" stroke="#fff1b0" stroke-opacity=".6" stroke-width="1.2" stroke-linecap="round"/><path d="M11.5 12.2l1.2 2.4 2.6.4-1.9 1.8.5 2.6-2.4-1.3-2.4 1.3.5-2.6-1.9-1.8 2.6-.4z" fill="url(#tg1)"/></svg></span>
         <span class="profile-slot-label">Code</span>
       </button>
 
@@ -214,10 +262,22 @@
         <span class="profile-slot-label">Soutien</span>
       </button>
 
+      <!-- Slot : Support (serveur Discord dédié) -->
+      <button class="profile-slot-btn sup-slot" onclick="window.open('https://discord.com/invite/yRR6A7Crbg','_blank','noopener,noreferrer')" title="Support sur Discord">
+        <span class="profile-slot-icon"><svg class="dc-ic" width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true" style="display:block;"><defs><linearGradient id="dcg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b9bff"/><stop offset="1" stop-color="#4752c4"/></linearGradient><radialGradient id="dcg2" cx=".35" cy=".25" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><path d="M25.4 8.1a20.8 20.8 0 0 0-5.2-1.6l-.7 1.4a19.4 19.4 0 0 0-5.9 0l-.7-1.4a20.8 20.8 0 0 0-5.2 1.6C4.4 13 3.5 17.8 4 22.5a21 21 0 0 0 6.4 3.2l1.4-2.2a13.6 13.6 0 0 1-2.2-1.1l.5-.4a14.9 14.9 0 0 0 12.8 0l.5.4c-.7.4-1.4.8-2.2 1.1l1.4 2.2a21 21 0 0 0 6.4-3.2c.6-5.5-.9-10.2-3.6-14.4z" fill="url(#dcg1)" stroke="#c7cdff" stroke-opacity=".6" stroke-width=".8" stroke-linejoin="round"/><path d="M25.4 8.1a20.8 20.8 0 0 0-5.2-1.6l-.7 1.4a19.4 19.4 0 0 0-5.9 0l-.7-1.4a20.8 20.8 0 0 0-5.2 1.6C4.4 13 3.5 17.8 4 22.5" fill="url(#dcg2)"/><ellipse class="dc-eye" cx="12.3" cy="17.6" rx="2" ry="2.3" fill="#fff"/><ellipse class="dc-eye" cx="19.7" cy="17.6" rx="2" ry="2.3" fill="#fff"/><circle cx="26" cy="7" r="2.6" fill="#22c55e" stroke="#0b1020" stroke-width="1.2"/></svg></span>
+        <span class="profile-slot-label">Support</span>
+      </button>
+
       <!-- Slot 4: Options (sons, vibrations) -->
       <button class="profile-slot-btn" onclick="openOptionsModal()" title="Options">
         <span class="profile-slot-icon"><svg class="gear-ic" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="color:#a78bfa; display:block;"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
         <span class="profile-slot-label">Options</span>
+      </button>
+
+      <!-- Slot : Personnalisation (sigil, coffre, fond aux couleurs de son école) -->
+      <button class="profile-slot-btn" onclick="openPerso()" title="Personnalisation">
+        <span class="profile-slot-icon"><svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true" style="display:block;"><defs><linearGradient id="pzg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff1b0"/><stop offset="1" stop-color="#d4af37"/></linearGradient></defs><path d="M16 3.5C8.6 3.5 3 8.9 3 15.6c0 6.2 4.9 11 10.9 11 1.7 0 2.5-.9 2.5-2 0-1.5-1.2-1.9-1.2-3.4 0-1.3 1-2.2 2.4-2.2h3.4c3.4 0 6.4-2.5 6.4-6.2C27.4 7.6 22.4 3.5 16 3.5z" fill="rgba(124,58,237,.25)" stroke="url(#pzg)" stroke-width="1.6" stroke-linejoin="round"/><circle cx="9.5" cy="14" r="2" fill="#f43f5e"/><circle cx="13.5" cy="8.8" r="2" fill="#fbbf24"/><circle cx="20" cy="8.6" r="2" fill="#34d399"/><circle cx="23.6" cy="13.6" r="2" fill="#38bdf8"/><path d="M5 5l2.2 2.2" stroke="#fff" stroke-opacity=".5" stroke-width="1.2" stroke-linecap="round"/></svg></span>
+        <span class="profile-slot-label">Personnalisation</span>
       </button>
 
       <!-- Slot 5: Patchnote -->
@@ -226,93 +286,62 @@
         <span class="profile-slot-label">Patchnote</span>
       </button>
 
-      <!-- Slot 6: Futur module -->
-      <button class="profile-slot-btn" disabled>
-        <span class="profile-slot-icon"></span>
-        <span class="profile-slot-label"></span>
+      <!-- Slot 6: Installer l'application (masqué si déjà installée) -->
+      <button class="profile-slot-btn" id="install-slot" onclick="installClick()" title="Installer l'application">
+        <span class="profile-slot-icon"><svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true" style="display:block;"><defs><linearGradient id="ig1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#312e81"/><stop offset="1" stop-color="#14112e"/></linearGradient><linearGradient id="ig2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff1b0"/><stop offset="1" stop-color="#d4af37"/></linearGradient></defs><rect x="8" y="2.5" width="16" height="27" rx="3.6" fill="url(#ig1)" stroke="#a78bfa" stroke-width="1.3"/><rect x="10.4" y="6" width="11.2" height="17" rx="1.6" fill="rgba(139,92,246,.16)"/><path d="M16 8.4v8.2" stroke="url(#ig2)" stroke-width="2.2" stroke-linecap="round"/><path d="M12.6 14l3.4 3.6 3.4-3.6" stroke="url(#ig2)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.2 20.4h7.6" stroke="#38bdf8" stroke-width="1.6" stroke-linecap="round"/><circle cx="16" cy="26.4" r="1" fill="#a78bfa"/></svg></span>
+        <span class="profile-slot-label">Installer</span>
       </button>
 
-      <!-- Slot 7: Futur module -->
-      <button class="profile-slot-btn" disabled>
-        <span class="profile-slot-icon"></span>
-        <span class="profile-slot-label"></span>
-      </button>
-
-      <!-- Slot 8: Futur module -->
-      <button class="profile-slot-btn" disabled>
-        <span class="profile-slot-icon"></span>
-        <span class="profile-slot-label"></span>
-      </button>
-
-      <!-- Slot 9: Futur module -->
-      <button class="profile-slot-btn" disabled>
-        <span class="profile-slot-icon"></span>
-        <span class="profile-slot-label"></span>
-      </button>
     </div>
 
     <!-- Vue Profil Complet (Masquée par défaut) -->
-    <div id="profile-detail-view" style="display:none; flex-direction:column; gap:16px;">
-      <button class="share-btn" style="width:100%; justify-content:center;" onclick="closeProfileDetail()">← Retour au menu</button>
+    <div id="profile-detail-view" style="display:none; flex-direction:column; gap:12px;">
+      <button class="pf-back" onclick="closeProfileDetail()"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Retour au menu</button>
 
-      <div style="background:rgba(168,85,247,0.06); border:1px solid rgba(168,85,247,0.2); border-radius:12px; padding:12px;">
-        <h4 style="color:#a855f7; font-family:'Cinzel',serif; font-size:13px; margin-bottom:6px;">Modifier le Pseudonyme</h4>
-        <p style="font-size:11px; color:var(--text-dim); margin-bottom:8px;">Changez votre nom public dans l'Académie (synchro Cloud si connecté).</p>
-        <input id="profile-pseudo-input" class="search-input" type="text" maxlength="25" placeholder="Votre nouveau pseudo…" style="width:100%; margin-bottom:8px;" autocomplete="off">
-        <button class="share-btn" style="width:100%; justify-content:center;" onclick="saveProfilePseudo()">💾 Mettre à jour le Pseudo</button>
-      </div>
+      <!-- Identité -->
+      <section class="pf-card pf-c-id">
+        <h4><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><defs><linearGradient id="pi1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff1b0"/><stop offset="1" stop-color="#d4af37"/></linearGradient></defs><path d="M20.5 3.5c-6 .6-10.5 4.6-12.4 10.7L6 20.5l6.3-2.1C18.4 16.5 20.2 9.5 20.5 3.5z" fill="url(#pi1)" stroke="#8a6a1d" stroke-width="1"/><path d="M6 20.5C8 15.5 11 12 15 9.5" stroke="#8a5a14" stroke-width="1.2" stroke-linecap="round" fill="none"/></svg>Nom de l'Aventurier</h4>
+        <p>Ton nom public dans l'Académie (synchro Cloud si connecté).</p>
+        <div class="pf-row">
+          <input id="profile-pseudo-input" class="search-input" type="text" maxlength="25" placeholder="Nouveau pseudo…" autocomplete="off">
+          <button class="pf-btn pf-gold" onclick="saveProfilePseudo()" aria-label="Enregistrer le pseudo"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Valider</button>
+        </div>
+      </section>
 
-      <div style="background:rgba(34,211,238,0.06); border:1px solid rgba(34,211,238,0.2); border-radius:12px; padding:12px;">
-        <h4 style="color:#22d3ee; font-family:'Cinzel',serif; font-size:13px; margin-bottom:6px;">Version de l'Application</h4>
-        <p style="font-size:11px; color:var(--text-dim); margin-bottom:8px;">Vérifiez les mises à jour et nettoyez le cache.</p>
-        <button class="share-btn share-btn-inspect" style="width:100%; justify-content:center;" onclick="checkAppUpdate()">🔄 Vérifier les mises à jour</button>
-      </div>
+      <!-- Mises à jour -->
+      <section class="pf-card pf-c-up">
+        <h4><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><defs><linearGradient id="pi2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7dd3fc"/><stop offset="1" stop-color="#6366f1"/></linearGradient></defs><path d="M20 12a8 8 0 1 1-2.6-5.9" fill="none" stroke="url(#pi2)" stroke-width="2.4" stroke-linecap="round"/><path d="M20.5 3.8v4.6h-4.6" fill="none" stroke="url(#pi2)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="2" fill="#fff1b0"/></svg>Mises à jour</h4>
+        <p>Cherche une nouvelle version et nettoie le cache de l'appli.</p>
+        <button class="pf-btn pf-cyan" onclick="checkAppUpdate()"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20.5 3.8v4.6h-4.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Vérifier les mises à jour</button>
+      </section>
 
-      <div style="background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:12px; padding:12px;">
-        <h4 style="color:var(--text); font-family:'Cinzel',serif; font-size:13px; margin-bottom:6px;">Session Google & Cloud</h4>
-        <p style="font-size:11px; color:var(--text-dim); margin-bottom:8px;">Déconnectez votre compte de cet appareil.</p>
-        <button class="share-btn" style="width:100%; justify-content:center; background:rgba(244,63,94,0.1); border-color:rgba(244,63,94,0.3); color:#f43f5e;" onclick="confirmLogout()">🚪 Se déconnecter</button>
-      </div>
+      <!-- PTU (visible seulement en test) -->
+      <section class="pf-card pf-c-ptu ptu-only" style="flex-direction:column;">
+        <h4><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 3h6M10 3v6.2L4.8 18a2 2 0 0 0 1.7 3h11a2 2 0 0 0 1.7-3L14 9.2V3" fill="rgba(249,115,22,.2)" stroke="#fb923c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 15.5h9" stroke="#fdba74" stroke-width="1.6" stroke-linecap="round"/></svg>Compte PTU</h4>
+        <p>Efface ton compte de test et te laisse choisir : copier ton live ou repartir de zéro. <strong>Ton compte live n'est jamais touché.</strong></p>
+        <button type="button" class="pf-btn pf-orange" onclick="confirmPtuReset()"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18.5 3v4h-4M5.5 21v-4h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Réinitialiser mon compte PTU</button>
+      </section>
 
-      <div style="background:rgba(244,63,94,0.05); border:1px solid rgba(244,63,94,0.2); border-radius:12px; padding:12px;">
-        <h4 style="color:#f43f5e; font-family:'Cinzel',serif; font-size:13px; margin-bottom:6px;">Zone Dangereuse</h4>
-        <p style="font-size:11px; color:var(--text-dim); margin-bottom:8px;">Effacez définitivement toutes vos données locales et réinitialisez l'application.</p>
-        <button class="share-btn share-btn-danger" style="width:100%; justify-content:center;" onclick="confirmWipeData()">💥 Effacer mes données</button>
-      </div>
+      <!-- Session -->
+      <section class="pf-card">
+        <h4><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M10 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20H10" fill="rgba(167,139,250,.14)" stroke="#a78bfa" stroke-width="1.8" stroke-linecap="round"/><path d="M14 8l4 4-4 4M18 12H9" fill="none" stroke="#fff1b0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Session</h4>
+        <p>Déconnecte ton compte Google de cet appareil. Ta progression reste sauvegardée dans le Cloud.</p>
+        <button class="pf-btn pf-rose" onclick="confirmLogout()"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M10 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20H10M14 8l4 4-4 4M18 12H9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Se déconnecter</button>
+      </section>
+
+      <!-- Table rase : repliée pour éviter les appuis par erreur -->
+      <details class="pf-card pf-c-wipe">
+        <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><defs><linearGradient id="pi3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fda4af"/><stop offset="1" stop-color="#e11d48"/></linearGradient></defs><path d="M12 2.5c1 3.2 5 5.3 5 10a5 5 0 0 1-10 0c0-2 1-3.3 2-4.4.2 1.5.9 2.2 1.7 2.4C10.2 7.5 10.6 5 12 2.5z" fill="url(#pi3)" stroke="#9f1239" stroke-width="1"/><path d="M12 12.5c1.2 1 2 2 2 3.2a2 2 0 0 1-4 0c0-1.2.8-2.200 2-3.200z" fill="#fff1b0" opacity=".85"/></svg>Table rase<span class="pf-sum-hint">Effacer la sauvegarde de cet appareil</span><svg class="pf-caret" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
+        <p>Efface toutes tes données locales et remet l'application à neuf sur cet appareil. Action définitive : un mot de confirmation te sera demandé.</p>
+        <button class="pf-btn pf-danger" onclick="confirmWipeData()"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 2.5c1 3.2 5 5.3 5 10a5 5 0 0 1-10 0c0-2 1-3.300 2-4.400.2 1.500.9 2.200 1.700 2.400C10.200 7.500 10.600 5 12 2.500z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Effacer ma sauvegarde</button>
+      </details>
     </div>
   </div>
 </div>
 
 
-<!-- Modal MJ -->
-<div id="modal">
-  <div class="modal-box">
-    <div class="modal-title">⚿ CODE MAÎTRE</div>
-    <input class="modal-input" id="mj-input" type="password" maxlength="4" placeholder="····" oninput="checkMJCode()">
-    <div class="modal-btns">
-      <button class="modal-btn" onclick="closeModal()">Annuler</button>
-    </div>
-  </div>
-</div>
 
-<!-- MJ Panel -->
 
-<div id="mj-panel">
-  <div class="mj-title">⚙ MODE MAÎTRE DU JEU</div>
-  <button class="mj-btn" onclick="mjResetKeys()">🔑 Recharger les 3 Clés</button>
-   <button class="mj-btn" onclick="mjRenamePseudo()">✎ Modifier le Pseudo</button>
-   <button class="mj-btn" onclick="mjAddItem()">⚙ Ajouter un Objet (Debug)</button>
-   <button class="mj-btn mj-btn-close" onclick="closeMJPanel()">✕ Fermer le Mode MJ</button>
-  <div class="mj-toggle">
-    <span>Forcer Artefact</span>
-    <label class="toggle-switch">
-      <input type="checkbox" id="force-legendary" onchange="updateForceLegendary()">
-      <span class="toggle-slider"></span>
-    </label>
-  </div>
-</div>
-
-<div id="secret-zone" id="secret-zone"></div>
 <div id="toast"></div>
 
 
@@ -407,10 +436,20 @@
           <div class="opt-txt"><b>Vibrations</b><small>Retour haptique sur smartphone</small></div>
           <label class="toggle-switch"><input type="checkbox" id="opt-vibe" onchange="setPref('vibe', this.checked)"><span class="toggle-slider"></span></label>
         </div>
-        <div class="opt-row">
+        <div class="opt-row live-only">
           <div class="opt-txt"><b>Notifications</b><small>Un rappel quand tes clés sont rechargées ou qu'une clé est prête dans le Clicker. <strong style="color:#fbbf24;">Conseillé sur smartphone</strong> pour ne pas rater tes clés (sur iPhone : ajoute d'abord l'app à l'écran d'accueil). Nécessite d'être connecté.</small></div>
           <label class="toggle-switch"><input type="checkbox" id="opt-push" onchange="togglePush(this)"><span class="toggle-slider"></span></label>
         </div>
+    </div>
+</div>
+
+<!-- PERSONNALISATION : sigil, coffre et fond aux couleurs de son école (réglages locaux ; choix débloqués par la spécialité du clicker) -->
+<div id="perso-modal" class="legal-modal" style="display:none;" onclick="if(event.target===this)closePerso()">
+    <div class="legal-modal-content perso-box" role="dialog" aria-modal="true" aria-labelledby="perso-t">
+        <span class="legal-modal-close" onclick="closePerso()">✕</span>
+        <h3 id="perso-t" style="margin:0 0 4px;color:#f5d98a;font-family:'Cinzel',serif;">Personnalisation</h3>
+        <p style="font-size:12px;color:var(--text-dim);margin:0 0 12px;">Les couleurs de ton école se débloquent en la choisissant à l'Académie du clicker. Réglages synchronisés avec ton compte.</p>
+        <div id="perso-body"></div>
     </div>
 </div>
 
@@ -451,6 +490,55 @@
         <button class="push-go" onclick="pushPromptYes()">🔔 Activer les notifications</button>
         <button class="push-later" onclick="pushPromptLater()">Plus tard</button>
         <p style="font-size:10.5px; color:var(--text-dim); text-align:center; margin-top:6px;">Modifiable à tout moment dans Menu › Options. Sur iPhone, ajoute d'abord l'app à l'écran d'accueil.</p>
+    </div>
+</div>
+
+<!-- PTU : ENTRÉE DANS LE COMPTE DE TEST (une fois) — copie du live ou départ à zéro -->
+<div id="ptu-modal" class="legal-modal" style="display:none; z-index:10050;">
+    <div class="legal-modal-content push-box ptu-box" role="dialog" aria-modal="true" aria-labelledby="ptu-t">
+        <svg class="ptu-ic" viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="pf1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fed7aa"/><stop offset=".5" stop-color="#f97316"/><stop offset="1" stop-color="#9a3412"/></linearGradient>
+            <linearGradient id="pf2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff1b0"/><stop offset="1" stop-color="#b8892a"/></linearGradient>
+            <radialGradient id="pf3" cx=".5" cy=".5" r=".6"><stop offset="0" stop-color="rgba(249,115,22,.45)"/><stop offset="1" stop-color="rgba(249,115,22,0)"/></radialGradient>
+          </defs>
+          <circle cx="32" cy="36" r="28" fill="url(#pf3)"/>
+          <path d="M25 6h14v4h-2v13.5L50 49c2 3.6-.4 8-4.6 8H18.6C14.4 57 12 52.6 14 49l13-25.5V10h-2z" fill="rgba(255,237,213,.1)" stroke="url(#pf2)" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M20.4 41.5h23.2l6.2 11.4c.9 1.7-.3 3.6-2.2 3.6H16.4c-1.9 0-3.1-1.9-2.2-3.6z" fill="url(#pf1)"/>
+          <path d="M20 41.5q6 3 12 0t12 0" fill="none" stroke="#ffedd5" stroke-width="1.4" stroke-linecap="round" opacity=".8"/>
+          <circle cx="27" cy="49" r="2.2" fill="#ffedd5" opacity=".75"/><circle cx="37" cy="46" r="1.5" fill="#ffedd5" opacity=".6"/><circle cx="33" cy="52" r="1.2" fill="#ffedd5" opacity=".55"/>
+          <path d="M23 11h18" stroke="url(#pf2)" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+        <h3 id="ptu-t" style="margin:6px 0 4px; color:#fdba74; font-family:'Cinzel',serif; text-align:center;">Bienvenue sur le PTU</h3>
+        <p style="font-size:13px; color:var(--text-dim); text-align:center; line-height:1.5;">Le <strong style="color:#fdba74;">Test Public</strong> : tu essaies les nouveautés en avance. Ta progression ici est <strong>séparée</strong> de ton compte live, et <strong>rien n'est renvoyé vers le live</strong> (ton temps sera récompensé autrement). Tu pourras te réinitialiser dans Menu › Options.</p>
+        <button class="push-go ptu-go" id="ptu-copy">📋 Copier mon compte live</button>
+        <p id="ptu-nolive" style="display:none; font-size:11.5px; color:#fdba74; text-align:center;">Aucun compte live trouvé : tu démarres de zéro.</p>
+        <button class="push-later" id="ptu-zero">Repartir de zéro</button>
+        <p style="font-size:10.5px; color:var(--text-dim); text-align:center; margin-top:4px;">La copie est faite une seule fois et en lecture seule : ton live n'est jamais modifié.</p>
+    </div>
+</div>
+
+<!-- INVITATION À INSTALLER L'APPLICATION (une seule fois ; l'option reste dans Menu › Installer) -->
+<div id="install-modal" class="legal-modal" style="display:none;" onclick="if(event.target===this)closeInstallModal()">
+    <div class="legal-modal-content push-box" role="dialog" aria-modal="true" aria-labelledby="inst-t">
+        <svg class="inst-ic" viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="ib1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b3786"/><stop offset="1" stop-color="#14112e"/></linearGradient>
+            <linearGradient id="ib2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff1b0"/><stop offset=".55" stop-color="#e8c04a"/><stop offset="1" stop-color="#8a6a1d"/></linearGradient>
+            <radialGradient id="ib3" cx=".5" cy=".4" r=".7"><stop offset="0" stop-color="rgba(139,92,246,.55)"/><stop offset="1" stop-color="rgba(139,92,246,0)"/></radialGradient>
+          </defs>
+          <circle cx="32" cy="34" r="28" fill="url(#ib3)"/>
+          <rect x="17" y="5" width="30" height="54" rx="6.5" fill="url(#ib1)" stroke="#a78bfa" stroke-width="1.8"/>
+          <rect x="21" y="11" width="22" height="38" rx="3" fill="rgba(139,92,246,.14)" stroke="rgba(196,181,253,.35)" stroke-width=".8"/>
+          <g class="inst-arrow"><path d="M32 16v17" stroke="url(#ib2)" stroke-width="4" stroke-linecap="round"/><path d="M24.5 27l7.5 8 7.5-8" fill="none" stroke="url(#ib2)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>
+          <path d="M24 42h16" stroke="#38bdf8" stroke-width="2.6" stroke-linecap="round"/><path d="M27 46h10" stroke="rgba(196,181,253,.5)" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M28 7.6h8" stroke="rgba(196,181,253,.5)" stroke-width="1.6" stroke-linecap="round"/><circle cx="32" cy="54.4" r="1.6" fill="#a78bfa"/>
+        </svg>
+        <h3 id="inst-t" style="margin:6px 0 4px; color:#f5d98a; font-family:'Cinzel',serif; text-align:center;">Installe le Coffre !</h3>
+        <p style="font-size:13px; color:var(--text-dim); text-align:center; line-height:1.5;">Un accès direct depuis ton écran d'accueil, en plein écran, plus rapide, avec les notifications de clés. <strong style="color:#fbbf24;">Retrouve cette option à tout moment dans le menu.</strong></p>
+        <button class="push-go" id="inst-go" onclick="installApp()" style="display:none;">📲 Installer l'application</button>
+        <p id="inst-steps" style="display:none; font-size:12.5px; color:var(--text); text-align:center; line-height:1.55; background:rgba(139,92,246,.1); border:1px solid rgba(168,85,247,.25); border-radius:12px; padding:10px 12px;"></p>
+        <button class="push-later" onclick="closeInstallModal()">Plus tard</button>
     </div>
 </div>
 
@@ -504,7 +592,7 @@
   const db = getFirestore(app);
 
   // Rendre global pour script.js si besoin
-  window.firebaseAuth = { auth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, db, doc, setDoc, getDoc };
+  window.firebaseAuth = { auth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, db, doc, setDoc: CHANNEL.wrapFirestore({ setDoc }).setDoc, getDoc };
 </script>
 </body>
 </html>
