@@ -528,8 +528,9 @@ function richText(el, txt) {
 }
 function renderPatchnotes() {
   const list = document.getElementById('patch-list'); list.textContent = '';
+  const openI = Math.max(0, PATCHNOTES.findIndex(n => !n.fold));                   // v2.3.1 : « fold: true » = entrée REPLIÉE par défaut (petit correctif) ; on ouvre la 1re entrée non repliée
   PATCHNOTES.forEach((n, i) => {
-    const d = document.createElement('details'); d.className = 'pv' + (i === 0 ? ' cur' : ''); if (i === 0) d.open = true;
+    const d = document.createElement('details'); d.className = 'pv' + (i === 0 ? ' cur' : ''); if (i === openI) d.open = true;
     const sm = document.createElement('summary'); sm.append(document.createTextNode('V' + n.v + ' — « ' + n.name + ' »'));
     if (i === 0) { const bd = document.createElement('span'); bd.className = 'pv-badge'; bd.textContent = _patchAuto ? 'NOUVEAU' : 'ACTUELLE'; sm.append(bd); }
     d.append(sm);

@@ -7,7 +7,7 @@
 // ============================================================
 const PATCHNOTES = [
   {
-    v: '2.3.1', name: 'Correctif : réductions de prix visibles', date: '2026-11-28',
+    v: '2.3.1', fold: true, name: 'Correctif : réductions de prix visibles', date: '2026-11-28',
     gift: 'Cadeau de mise à jour : 3 clés offertes !',
     sections: [
       { t: '🛠️ Correctif', items: [
