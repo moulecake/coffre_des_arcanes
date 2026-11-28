@@ -41,6 +41,12 @@ h2{font:900 15px Cinzel,serif;letter-spacing:2px;text-align:center}
 .bld i{font-style:normal;font-size:18px;text-align:center}.bld em{font-style:normal;font-size:11px;color:var(--dim)}
 .bld small{display:block;font-size:11px;color:var(--dim)}.bld .px{font:600 12px Cinzel,serif}
 .voile .px{color:var(--azu)}.grimoire .px{color:var(--or)}
+/* v2.3.1 : réduction de prix visible (ancien prix barré + badge) */
+.bld .px.cut{display:flex;flex-direction:column;align-items:flex-end;gap:2px;line-height:1.1}
+.px .pxo{font:500 10px Inter,sans-serif;color:var(--dim);text-decoration:line-through;text-decoration-color:rgba(248,113,113,.7);opacity:.8}
+.px .pxc{font:700 9px Inter,sans-serif;letter-spacing:.4px;color:#86efac;padding:1px 6px;border-radius:99px;border:1px solid rgba(134,239,172,.45);background:linear-gradient(135deg,rgba(34,197,94,.18),rgba(34,197,94,.05));box-shadow:0 0 8px rgba(34,197,94,.25);animation:pxcIn .35s ease-out}
+@keyframes pxcIn{from{opacity:0;transform:translateY(-2px) scale(.9)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.px .pxc{animation:none}}
 .fl{position:absolute;pointer-events:none;font:700 14px Cinzel,serif;animation:up .9s forwards;text-shadow:0 0 8px #000}
 @keyframes up{to{transform:translateY(-55px);opacity:0}}
 #toast{position:fixed;bottom:20px;left:50%;transform:translate(-50%,90px);padding:10px 20px;border-radius:10px;background:var(--glass);border:1px solid var(--bd);backdrop-filter:blur(20px);transition:transform .3s;z-index:9}

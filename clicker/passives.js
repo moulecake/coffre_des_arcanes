@@ -37,7 +37,11 @@ const Passives = (() => {
     d.hidden = !(!b.p || own(b.p) > 0 || n > 0);                       // teasing N+1
     d.classList.toggle("can", S[b.s === "G" ? "sg" : "eth"] >= c);
     d.querySelector("em").textContent = "×" + n + (nx ? " · palier " + nx : " · max");
-    { const px = d.querySelector(".px"), t = b.s === "G" ? fN(c) + " Sg" : fEh(c); if (px.dataset.h !== t) { px.dataset.h = t; px.innerHTML = t; } }
+    // v2.3.1 : réduction de prix VISIBLE (Charme-Personne, Portail Mineur, Mot de Pouvoir…) : ancien prix barré + badge « −N % ». Avant : seul le prix réduit, sans aucun repère.
+    // Ancienne ligne (rollback) : { const px = d.querySelector(".px"), t = b.s === "G" ? fN(c) + " Sg" : fEh(c); if (px.dataset.h !== t) { px.dataset.h = t; px.innerHTML = t; } }
+    { const px = d.querySelector(".px"), f = v => b.s === "G" ? fN(v) + " Sg" : fEh(v), raw = Math.ceil(b.base * 1.15 ** n), cut = Math.round((1 - M(b.s === "G" ? "sgCost" : "ethCost", 1)) * 100);
+      const t = cut > 0 && c < raw ? "<span class='pxo'>" + f(raw) + "</span>" + f(c) + "<span class='pxc' title='Réduction de prix de tes sorts'>−" + cut + " %</span>" : f(c);
+      if (px.dataset.h !== t) { px.dataset.h = t; px.innerHTML = t; px.classList.toggle("cut", cut > 0 && c < raw); } }
   });
   return { calc, calcWith: M2 => calc0(M2), build, update, L, cost };
 })();
