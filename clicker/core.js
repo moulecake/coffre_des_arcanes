@@ -23,7 +23,12 @@ const fEh = v => { const t = fE(v), i = t.lastIndexOf(" "); return t.slice(0, i)
 
 let S = { eth: 0, sg: 0, b: {}, seen: Date.now() };
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
-const save = () => { Stats.flush(); S.seen = Date.now(); localStorage.setItem(KEY, JSON.stringify(S)); };
+// v2.a3.66 SYNCHRO MULTI-APPAREILS : tant que l'état de référence n'est pas choisi (cloud lu, ou pas de compte), AUCUN gain hors-ligne n'est calculé
+// et `seen` (instant jusqu'où les gains sont comptés) n'est pas avancé : sinon un appareil rouvert recomptait la période déjà jouée ailleurs
+// (micro-fragments → clés en double) puis, « plus avancé », écrasait l'Éther et la Sagesse de l'autre appareil.
+let AWAY_PENDING = true, awayCbs = [];
+const save = () => { if (AWAY_PENDING) return; Stats.flush(); S.seen = Date.now(); localStorage.setItem(KEY, JSON.stringify(S)); };
+const whenAway = f => { if (AWAY_PENDING) awayCbs.push(f); else f(); };
 // v2.a3.6 : MIGRATION de l'apprentissage des sorts (S.spV < 2 → seul S.sp est remis à zéro ; bâtiments, Éther, Sagesse, fragments, stats intacts). Avant tout accès cloud.
 const SP_MIGRATED = Prog.migrate(S);
 // ============================================================
@@ -112,7 +117,7 @@ function fragUI(f, c, dt) {
   const lq = Math.floor(f.micro), lv = Math.round(f.micro * 2);
   if (lv !== lastLiq) { lastLiq = lv; $("fvL").style.transform = "translateY(" + (f.micro < .5 ? 47 : 47 - 29 * f.micro / 100) + "px)"; }
   const kd = Math.min(25, keysPerDay(c.ethPS) * M("frag", 1));
-  $("frm").textContent = f.pday >= FR_PCAP ? "Plafond passif atteint" : "Passif ≈ " + (kd < 10 ? kd.toFixed(1) : Math.round(kd)) + " clé/j · " + lq + "/100";
+  tx("frm", f.pday >= FR_PCAP ? "Plafond passif atteint" : "Passif ≈ " + (kd < 10 ? kd.toFixed(1) : Math.round(kd)) + " clé/j · " + lq + "/100");
   grain(c, dt);
 }
 // Clé d'or verticale brisée en 5 éclats (zigzags fixes = cassures, graine constante) ; éclat 0 = anneau + joyau rouge, 4 = panneton.
@@ -136,13 +141,8 @@ function initKey() {
   Z.forEach((z, i) => { h += "<path class='kcr' data-i='" + i + "' d='" + P(z) + "'/><path class='kcr hl' data-i='" + i + "' transform='translate(0 1)' d='" + P(z) + "'/>"; });
   $("fkey").innerHTML = h + "</g>";
 }
-function initStars() {                                 // même ciel que le Coffre : 80 étoiles qui scintillent
-  const c = $("stars");
-  for (let i = 0; i < 80; i++) {
-    const s = document.createElement("div"), z = Math.random() * 2 + 1; s.className = "star";
-    s.style.cssText = "width:" + z + "px;height:" + z + "px;top:" + Math.random() * 100 + "%;left:" + Math.random() * 100 + "%;--d:" + (2 + Math.random() * 4) + "s;--delay:" + -Math.random() * 4 + "s;opacity:" + Math.random() * .5;
-    c.appendChild(s);
-  }
+function initStars() {                                 // même ciel que le Coffre — v2.a3.39 : 5 calques canvas (ciel.js) au lieu de 80 <div> animées
+  if (window.Ciel) { Ciel.init(); Ciel.watch(".pane"); }   // sections hors écran : .ciel-hors met leurs animations décoratives en pause
 }
 function fragTick(dt, c) {
   const f = getFr();
@@ -154,8 +154,8 @@ function fragTick(dt, c) {
     }
   }
   const r = Math.ceil(FR_SEC - f.eff);
-  $("fr").textContent = f.today + " / " + FR_DAY;
-  $("frs").textContent = f.today >= FR_DAY ? "Quota du jour atteint" : "Prochain : " + Math.floor(r / 60) + ":" + String(r % 60).padStart(2, "0") + " d'effort";
+  tx("fr", f.today + " / " + FR_DAY);
+  tx("frs", f.today >= FR_DAY ? "Quota du jour atteint" : "Prochain : " + Math.floor(r / 60) + ":" + String(r % 60).padStart(2, "0") + " d'effort");
   const np = microAdd(fragRate(c.ethPS) * dt);          // flux passif (silencieux : aucun son hors geste utilisateur)
   if (np) { Stats.add("frP", np); save(); cloudSave(true); toast("✦ Micro-fragments : +" + np + " fragment(s) passif(s) — envoyé au Coffre (" + f.pday + "/" + FR_PCAP + " aujourd'hui)"); }
   fragUI(f, c, dt);
@@ -188,20 +188,50 @@ async function pushSchedule(force) {
 //    remplacer un cloud plus avancé (autre appareil) : on recharge alors le cloud au lieu de l'écraser.
 //  • v2.a3.6 : `progScore(X, Y)` ne compte les sorts appris / examens que si X et Y ont la même version d'apprentissage `spV` (logique pure : clicker/progress.js).
 const progScore = (X, Y) => Prog.score(X, Y);
-let cloudT = 0, cloudReady = false, cloudUid = "", spReload = 0;
+let cloudT = 0, cloudReady = false, cloudUid = "", spReload = 0, syncTs = 0;
+const DEV = (() => { const k = CHANNEL.lsk("ck-dev"); try { let d = localStorage.getItem(k); if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem(k, d); } return d; } catch (e) { return "t" + Math.random().toString(36).slice(2, 8); } })();
+// v2.a3.66 : choix de l'état de référence entre CET appareil et le cloud. Une copie déjà synchronisée de ce compte : la plus RÉCEMMENT jouée gagne
+// (Éther, Sagesse, pages… avancent sur chaque appareil : comparer des « scores » faisait gagner la vieille copie qui avait lu plus de pages),
+// sauf si l'autre copie a plus de bâtiments (un achat n'est jamais perdu). Remise à zéro volontaire (rz) : toujours prioritaire.
+function decideBase(L, R, foreign) {
+  if (!R || foreign || !L || !L.uid) return Prog.decide(L, R, foreign);   // compte étranger, jamais synchronisé ici, ou pas de cloud : règle d'origine
+  if ((L.rz || 0) !== (R.rz || 0)) return (R.rz || 0) > (L.rz || 0) ? "cloud" : "local";
+  const bs = X => Object.values(X.b || {}).reduce((a, v) => a + (v || 0), 0) + Object.values(X.bp || {}).reduce((a, v) => a + (v || 0), 0), cloudNeuf = (R.seen || 0) >= (L.seen || 0);
+  const nw = cloudNeuf ? R : L, vx = cloudNeuf ? L : R;
+  if (bs(vx) > bs(nw)) return cloudNeuf ? "local" : "cloud";
+  return cloudNeuf ? "cloud" : "local";
+}
+// fin de l'attente : gains hors-ligne depuis `seen` (le plus récent connu), puis reprise normale
+function finishAway() {
+  if (!AWAY_PENDING) return; AWAY_PENDING = false; last = Date.now();
+  const e = (Date.now() - (S.seen || Date.now())) / 1e3; if (e > 10) away(e);
+  save(); const cb = awayCbs; awayCbs = []; cb.forEach(f => { try { f(); } catch (er) { console.warn(er); } });
+}
+// retour sur la page après une absence : on relit le cloud AVANT de compter l'absence (un autre appareil a pu jouer entre-temps)
+async function resume(dt, prev) {
+  const u = window.auth && window.auth.currentUser;
+  if (!u || !cloudReady || cloudUid !== u.uid || !window.getDoc) { away(dt); return; }
+  AWAY_PENDING = true; const local = () => { AWAY_PENDING = false; last = Date.now(); away((Date.now() - prev) / 1e3); save(); const cb = awayCbs; awayCbs = []; cb.forEach(f => { try { f(); } catch (er) {} }); };
+  let c = null; try { const snap = await window.getDoc(window.doc(window.db, CHANNEL.col("players"), u.uid)); c = snap.exists() ? snap.data().clicker : null; } catch (e) { local(); return; }
+  if (!c || c.dev === DEV || (c.ts || 0) <= syncTs) { local(); return; }          // personne d'autre n'a écrit : l'absence se compte ici
+  S.seen = prev; cloudReady = false; cloudLoad(u);                                  // un autre appareil a joué entre-temps : on part de sa copie
+}
 async function cloudSave(force) {
   pushSchedule(force);
   const u = window.auth && window.auth.currentUser, n = Date.now(); if (!u || !cloudReady || cloudUid !== u.uid || (!force && n - cloudT < 3e4)) return; cloudT = n;
-  const ref = window.doc(window.db, CHANNEL.col("players"), u.uid), body = () => (Stats.flush(), { clicker: { json: JSON.stringify(S), earned: (S.fr && S.fr.earned) || 0, ts: n } });
+  const ref = window.doc(window.db, CHANNEL.col("players"), u.uid), body = () => (Stats.flush(), { clicker: { json: JSON.stringify(S), earned: (S.fr && S.fr.earned) || 0, ts: n, dev: DEV } });
   try {
     if (!window.runTransaction) return void await window.setDoc(ref, body(), { merge: true });
     await window.runTransaction(window.db, async tx => {
       const cur = await tx.get(ref), C = cur.exists() && cur.data().clicker; let R = null;
       if (C && C.json) { try { R = JSON.parse(C.json); } catch (e) {} }
       if (R) { if (sameSeason(S, R)) Stats.mergeFrom(S, R); if (Prog.fixSp(S, S, R)) spReload = 1; }      // stats : max par clé, jamais de régression ; sp : la version d'apprentissage la plus haute gagne, célébrations en union
-      if (R && progScore(R, S) > progScore(S, R)) throw new Error("STALE");                  // le cloud est plus avancé : on ne l'écrase pas
+      if (R && (R.rz || 0) > (S.rz || 0)) throw new Error("STALE");                       // remise à zéro plus récente ailleurs : on la récupère
+      if (R && Object.values(R.b || {}).reduce((a, v) => a + (v || 0), 0) > Object.values(S.b || {}).reduce((a, v) => a + (v || 0), 0) && (R.seen || 0) > (S.seen || 0)) throw new Error("STALE");   // plus de bâtiments ET plus récent : on ne l'écrase pas
+      if (C && C.dev && C.dev !== DEV && (C.ts || 0) > syncTs) throw new Error("STALE");     // v2.a3.66 : un AUTRE appareil a écrit depuis notre dernière lecture → on relit au lieu d'écraser
       tx.set(ref, body(), { merge: true });
     });
+    syncTs = n;
     if (spReload) { spReload = 0; Spells.init(); }
   } catch (e) {
     if (e && e.message === "STALE") { cloudReady = false; cloudLoad(u); }                // autre appareil plus avancé → on le récupère
@@ -225,9 +255,9 @@ async function cloudLoad(u) {
   try {
     const snap = await window.getDoc(window.doc(window.db, CHANNEL.col("players"), u.uid)), c = snap.exists() ? snap.data().clicker : null, st = snap.exists() ? snap.data().state : null;
     if (st) { CK = { fr: st.fragments || 0, claimed: st.clickerClaimed || 0, pseudo: st.pseudo || "" }; lastT = lastE = -1; }   // pseudo : nom du candidat sur le diplôme   // lecture seule : segments de la clé
-    if (CHANNEL.ptu && !st) { toast("PTU : choisis d'abord ton compte PTU depuis le Coffre"); return; }   // le compte PTU est créé par le Coffre (copie du live ou départ à zéro) ; le clicker n'écrit rien avant
+    if (CHANNEL.ptu && !st) { toast("PTU : choisis d'abord ton compte PTU depuis le Coffre"); finishAway(); return; }   // le compte PTU est créé par le Coffre (copie du live ou départ à zéro) ; le clicker n'écrit rien avant
     let R = null; if (c && c.json) { try { R = JSON.parse(c.json); } catch (e) {} }
-    const foreign = !!(S.uid && S.uid !== u.uid), base = Prog.decide(S, R, foreign);
+    const foreign = !!(S.uid && S.uid !== u.uid), base = decideBase(S, R, foreign);
     Stats.flush(); const keepSt = foreign ? null : Stats.pick(S), L0 = foreign ? { spV: Prog.SPV, sp: Prog.emptySp(), pend: [], pdone: [], lock: 0 } : { spV: S.spV, sp: S.sp, pend: S.pend, pdone: S.pdone, lock: S.lock, season: S.season };   // stats et apprentissage locaux à réappliquer si l'état cloud remplace S
     if (base === "cloud") {                                                              // le cloud est plus avancé (ou égal et plus récent)
       const fr = mergeFr(foreign ? {} : S.fr || {}, R.fr || {});
@@ -235,9 +265,10 @@ async function cloudLoad(u) {
     } else if (base === "reset") {                                                       // compte sans sauvegarde, état local d'un AUTRE compte : on repart à zéro
       Object.keys(S).forEach(k => delete S[k]); Object.assign(S, { eth: 0, sg: 0, b: {}, seen: Date.now() }); Prog.migrate(S); Spells.init();
     } else if (R) { S.fr = mergeFr(S.fr || {}, R.fr || {}); if (sameSeason(S, R)) Stats.mergeFrom(S, R); if (Prog.fixSp(S, L0, R)) Spells.init(); }
+    if (base !== "cloud" && R && (R.seen || 0) > (S.seen || 0)) S.seen = R.seen;   // gains hors-ligne : jamais avant la dernière activité connue (tous appareils)
     S.uid = u.uid; if (!(S.g && S.g.need > 0)) { S.g = { n: 0, t: "norm", need: 0, got: 0 }; nextPage(false); }
-    lastT = lastE = -1; save(); cloudReady = true; cloudUid = u.uid; cloudSave(true);
-  } catch (e) { console.warn("cloudLoad", e); }
+    syncTs = (c && c.ts) || 0; lastT = lastE = -1; cloudReady = true; cloudUid = u.uid; finishAway(); save(); cloudSave(true);
+  } catch (e) { console.warn("cloudLoad", e); finishAway(); }
 }
 
 let lastEh = "", heat = 0, hot = 0, hotMs = 5000, last = Date.now(), ac, tt;
@@ -291,6 +322,7 @@ const sfx = (t, m = 1) => { if (!SOUND) return; try {
   o.connect(g); g.connect(ac.destination); o.start(n); o.stop(n + d);
 } catch (e) {} };
 
+const tx = (id, v) => { const e = $(id); v = String(v); if (e.textContent !== v) e.textContent = v; };   // v2.a3.39 PERF : n'écrit un texte que s'il change (tick 10×/s → plus de recalcul de mise en page inutile)
 const toast = m => { const t = $("toast"); t.textContent = m; t.classList.add("show"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("show"), 3500); };
 const ptIn = (e, p) => {                               // point d'un clic dans le panneau p ; au clavier (Espace/Entrée : pas de coordonnées) → centre de l'élément activé
   const r = p.getBoundingClientRect();
@@ -357,16 +389,18 @@ function ripple(e, s = 1) {                            // impact en coordonnées
 }
 function initVeil() {
   const net = $("vNet"), kn = $("vKnots"), st = $("vStars"), mk = (par, tag) => { const e = document.createElementNS(NS, tag); par.append(e); return e; };
-  for (let k = 0; k < 44; k++) { const c = mk(st, "circle"); c.setAttribute("cx", Math.random() * 320); c.setAttribute("cy", Math.random() * 240); c.setAttribute("r", .4 + Math.random() * .8); c.setAttribute("class", "vs"); c.style.animationDelay = -Math.random() * 3 + "s"; }
+  // v2.a3.39 PERF : 44 étoiles réparties en 4 groupes <g class="vsg"> qui scintillent (4 animations au lieu de 44)
+  const VG = [0, 1, 2, 3].map(g => { const e = mk(st, "g"); e.setAttribute("class", "vsg"); e.style.animationDelay = -g * .75 + "s"; return e; });
+  for (let k = 0; k < 44; k++) { const c = mk(VG[k % 4], "circle"); c.setAttribute("cx", Math.random() * 320); c.setAttribute("cy", Math.random() * 240); c.setAttribute("r", .4 + Math.random() * .8); c.setAttribute("class", "vs"); }
   for (let j = 0; j < VR; j++) for (let i = 0; i < VC; i++) VP.push({ i, j, x: 14 + i * 292 / (VC - 1), y: 22 + j * 188 / (VR - 1) });
   const H = Array.from({ length: VR }, () => mk(net, "path")), V = Array.from({ length: VC }, () => mk(net, "path"));
   const K = VP.filter(p => p.i % 2 === 0 && p.j % 2 === 0 && p.j > 0).map(p => { const c = mk(kn, "circle"); c.setAttribute("r", 1.8); return [p, c]; });
   const f1 = n => n.toFixed(1), sm = a => { let d = "M" + f1(a[0][0]) + " " + f1(a[0][1]); for (let k = 1; k < a.length - 1; k++) d += "Q" + f1(a[k][0]) + " " + f1(a[k][1]) + " " + f1((a[k][0] + a[k + 1][0]) / 2) + " " + f1((a[k][1] + a[k + 1][1]) / 2); const z = a[a.length - 1]; return d + "L" + f1(z[0]) + " " + f1(z[1]); };
   // PERF : pas d'animation si le Voile est hors écran ; 30 images/s au tactile (150 nœuds + 25 tracés SVG recalculés à chaque image)
-  let seen = true, lastT = 0; const COARSE = matchMedia("(pointer:coarse)").matches, STEP = COARSE ? 33 : 0;
+  let seen = true, lastT = 0; const LITE = () => document.documentElement.classList.contains("perf-lite"), COARSE = matchMedia("(pointer:coarse)").matches, STEP = COARSE ? 33 : 0;
   if ("IntersectionObserver" in window) new IntersectionObserver(es => { seen = es[es.length - 1].isIntersecting; }).observe($("veilSvg"));
   const frame = t => {
-    requestAnimationFrame(frame); if (document.hidden || !seen || t - lastT < STEP) return; lastT = t;
+    requestAnimationFrame(frame); if (document.hidden || !seen || t - lastT < (LITE() ? 50 : STEP)) return; lastT = t;   // Mode optimisé : 20 images/s
     while (RP.length && t - RP[0].t > 3500) RP.shift();
     const w = VP.map(p => pos(p, t));
     H.forEach((e, j) => e.setAttribute("d", sm(w.slice(j * VC, j * VC + VC))));
@@ -516,8 +550,10 @@ function away(sec) {                                   // hors-ligne : timestamp
 }
 
 function tick() {
-  const n = Date.now(), dt = (n - last) / 1e3; last = n;
-  if (dt > 5) { away(dt); return; }                    // onglet endormi
+  const n = Date.now(), dt = (n - last) / 1e3;
+  if (AWAY_PENDING) { last = n; return; }            // état de référence pas encore choisi (cloud en cours de lecture)
+  if (dt > 5) { if (document.hidden) return; const prev = last; last = n; resume(dt, prev); return; }   // onglet endormi : compté au retour, après relecture du cloud
+  last = n;
   const c = Passives.calc(); S.eth += c.ethPS * dt; Stats.add("eth", c.ethPS * dt); Stats.add("imp", c.impPS * dt); Stats.tick(dt, Spells.active(), c.ethPS, c.sgPS); statT(dt);
   if (c.sgPS > 0) gainSg(c.sgPS * dt * pageX(), false);             // lecture automatique : silencieuse
   fragTick(dt, c);
@@ -527,23 +563,23 @@ function tick() {
   if (n < hot) heat = (hot - n) / hotMs * capV; else { if (hot) { hot = 0; heat = 0; } heat = Math.max(0, heat - M("cps", CPS_PALIERS[0]) * 10 * dt); }
 
   { const eh = fEh(S.eth); if (eh !== lastEh) { lastEh = eh; $("eth").innerHTML = eh; $("eth2").innerHTML = eh; } }
-  $("sg").textContent = fN(S.sg);
-  if (stkOn) $("sg2").textContent = $("sg").textContent;
-  $("ethps").textContent = "+" + fE(c.ethPS) + "/s"; $("sgps").textContent = "+" + fN(c.sgPS) + " Sg/s";
+  tx("sg", fN(S.sg));
+  if (stkOn) tx("sg2", $("sg").textContent);
+  tx("ethps", "+" + fE(c.ethPS) + "/s"); tx("sgps", "+" + fN(c.sgPS) + " Sg/s");
   $("heat").style.width = Math.min(100, heat / capV * 100) + "%"; $("heatBox").classList.toggle("hot", n < hot); $("orb").classList.toggle("hot", n < hot); document.body.classList.toggle("hot", n < hot);
   const warmV = n >= hot && heat / capV >= .7;                                            // pastille d'avertissement à 70 % (comme le Grimoire)
-  $("heatTxt").textContent = n < hot ? "Surchauffe — canalisation en pause " + Math.ceil((hot - n) / 1e3) + " s" : warmV ? "Canalisation instable…" : "Canalisation stable"; $("heatTxt").classList.toggle("red", n < hot || warmV);
-  $("heatLim").textContent = "Limite : " + M("cps", CPS_PALIERS[0]) + " clics/s avant surchauffe";
+  tx("heatTxt", n < hot ? "Surchauffe — canalisation en pause " + Math.ceil((hot - n) / 1e3) + " s" : warmV ? "Canalisation instable…" : "Canalisation stable"); $("heatTxt").classList.toggle("red", n < hot || warmV);
+  tx("heatLim", "Limite : " + M("cps", CPS_PALIERS[0]) + " clics/s avant surchauffe");
   const G = S.g, pt = G.t;
-  $("buff").textContent = "Page " + (G.n + 1) + (pt === "norm" ? "" : " · " + PG[pt].n + " ×" + px(pt));
+  tx("buff", "Page " + (G.n + 1) + (pt === "norm" ? "" : " · " + PG[pt].n + " ×" + px(pt)));
   $("buff").className = "buff" + (pt === "norm" ? "" : " " + pt);
-  if (n < hotG) { $("buff").textContent = "Le Grimoire se débat — " + Math.ceil((hotG - n) / 1e3) + " s"; $("buff").className = "buff red"; }
-  else if (heatG / capG >= .7) { $("buff").textContent = "Encre instable…"; $("buff").className = "buff red"; }
+  if (n < hotG) { tx("buff", "Le Grimoire se débat — " + Math.ceil((hotG - n) / 1e3) + " s"); $("buff").className = "buff red"; }
+  else if (heatG / capG >= .7) { tx("buff", "Encre instable…"); $("buff").className = "buff red"; }
   $("pgFill").style.width = Math.min(100, G.got / G.need * 100) + "%"; $("pgbar").className = "pgbar " + pt;
-  $("pgTxt").textContent = fN(G.got) + " / " + fN(G.need) + " Runes décryptées";
+  tx("pgTxt", fN(G.got) + " / " + fN(G.need) + " Runes décryptées");
   const tm = $("tome"); tm.classList.toggle("red", pt === "red"); tm.classList.toggle("gold", pt === "gold"); reveal(Math.min(1, G.got / G.need));
   Spells.tick(dt, n);
-  { const na = Spells.augure(), nm = (r, i) => ({ gold: "Dorée", red: "Nécrotique" }[Spells.forced() >= i + 1 ? (r < .2 ? "gold" : "red") : typ(r, c)] || "commune"); $("hintG").textContent = na ? "Augure : " + (na > 1 ? "prochaines pages " + nm(nx, 0) + " · " + nm(nx2, 1) : "prochaine page " + nm(nx, 0)) : ""; }
+  { const na = Spells.augure(), nm = (r, i) => ({ gold: "Dorée", red: "Nécrotique" }[Spells.forced() >= i + 1 ? (r < .2 ? "gold" : "red") : typ(r, c)] || "commune"); tx("hintG", na ? "Augure : " + (na > 1 ? "prochaines pages " + nm(nx, 0) + " · " + nm(nx2, 1) : "prochaine page " + nm(nx, 0)) : ""); }
   Passives.update();
 }
 
@@ -568,7 +604,9 @@ const LEX = [
   ["Impulsion", "Clic automatique (Pylône, Familier, certains sorts). Une impulsion vaut un clic, mais ne chauffe pas."],
   ["Effort", "Tout appui qui compte pour tes fragments : clic, sort lancé, achat, page… 5 minutes d'effort = 1 fragment (9 par jour au plus)."],
   ["Action", "Lancer d'un sort actif. Changer ton équipement juste après une action déclenche la Taxe."],
-  ["Éther", "Ressource du Voile, en volume : nL, µL, mL, L, kL, ML… Le Voile et ses bâtiments en produisent."],
+  ["Éther", "Ressource du Voile, en volume : nL, µL, mL, L, kL, ML… Le Voile et ses auxiliaires en produisent."],
+  ["Auxiliaire", "Ce qui produit pour toi, même quand tu ne cliques pas : runes, pylônes, lutins, bougies, homoncules… Chacun coûte 15 % de plus que le précédent."],
+  ["Palier", "Amélioration d'un auxiliaire, à ACHETER une fois atteint : la case qui pulse sous l'auxiliaire. Paliers 10, 25, 50, 100 : ×2 chacun ; 150, 200, 250, 300 : ×1,5 chacun. C'est CUMULATIF : chaque palier multiplie le précédent (10 + 25 = ×4, jusqu'à 100 = ×16, jusqu'à 300 = ×81). Il multiplie tout ce que produit CET auxiliaire (ex. Lutin Scribe ×16 : 16 fois plus de pages par lutin). Le bouton montre l'effet actuel → après achat, et son prix. Il faut le palier précédent ; on peut continuer à acheter des auxiliaires sans acheter le palier."],
   ["Sagesse", "Ressource du Grimoire. Elle paie les cours. Grands nombres : K (mille), M (million), Md (milliard), Bn (billion), Bi (billiard), T (trillion)."],
   ["Page", "Le Grimoire se lit page après page. La Page Dorée multiplie la Sagesse par 12 (8 s), la Page Nécrotique par 4 (10 s)."],
   ["Surchauffe", "Trop de clics par seconde et le Voile se bloque : pause égale à la limite en secondes. Le Grimoire, lui, sombre dans le chaos."],
@@ -583,7 +621,7 @@ const LEX = [
   ["Passif / Actif", "Un sort passif agit en permanence tant qu'il est équipé. Un sort actif se lance au toucher, puis se recharge."],
   ["Recharge", "Temps d'attente avant de relancer un sort actif. L'ombre qui tourne sur la case en donne l'avancement."],
   ["Fragment", "5 fragments = 1 clé du Coffre. L'effort en donne, et le flux passif d'Éther distille aussi des micro-fragments."],
-  ["Hors ligne", "Quand tu es absent, tes bâtiments continuent de produire, dans la limite de 8 heures."]
+  ["Hors ligne", "Quand tu es absent, tes auxiliaires continuent de produire, dans la limite de 8 heures."]
 ];
 // Mots clés soulignés en pointillé dans les descriptions de sorts : un appui ouvre une mini-bulle de définition (§14)
 const KW = [[/impulsions?/, "Impulsion"], [/effort/, "Effort"], [/taxe(?: d'adaptation)?/, "Taxe"], [/surchauffe/, "Surchauffe"], [/page (?:dorée|nécrotique)/, "Page"], [/hors ligne/, "Hors ligne"], [/recharge/, "Recharge"]];
@@ -611,21 +649,23 @@ function initLex() {
 }
 
 addEventListener("DOMContentLoaded", () => {
-  Stats.add("sess", 1); const e = (Date.now() - S.seen) / 1e3; if (e > 10) away(e);
+  Stats.add("sess", 1);   // v2.a3.66 : l'absence est comptée dans finishAway() (après la lecture du cloud)
   Passives.build($("bV"), "V"); Passives.build($("bG"), "G"); Spells.init();
   S.g = S.g || { n: 0, t: "norm", need: 0, got: 0 }; if (!(S.g.need > 0)) nextPage(false);
   $("orb").onclick = clickV; $("tome").onclick = clickG; initVeil(); initCursor(); initBook(); initKey(); initStars(); initTent(); initSticky(); initNumTip(); initLex();
   const snd = $("snd"), updSnd = () => { snd.classList.toggle("off", !SOUND); snd.title = "Sons : " + (SOUND ? "activés" : "coupés"); snd.setAttribute("aria-pressed", String(SOUND)); };
+  const pf = $("perf"), updPf = () => { if (!pf || !window.Ciel) return; const on = Ciel.lite(); pf.classList.toggle("on", on); pf.title = "Mode optimisé : " + (on ? "activé (ciel figé, sans flou)" : "désactivé"); pf.setAttribute("aria-pressed", String(on)); };   // v2.a3.39
+  if (pf && window.Ciel) { updPf(); Ciel.onLite(updPf); pf.onclick = () => { Ciel.setLite(!Ciel.lite()); toast(Ciel.lite() ? "Mode optimisé activé : ciel figé, sans flou" : "Mode optimisé coupé : ciel animé"); }; }
   updSnd(); snd.onclick = () => { const p = readPrefs(); p.sound = !SOUND; try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch (e) {} SOUND = p.sound; updSnd(); if (SOUND) sfx("chime"); };
   addEventListener("storage", ev => { if (ev.key === PREFS_KEY) { SOUND = readPrefs().sound !== false; updSnd(); } });
   // Fenêtre d'accueil : s'affiche tant que « Ne plus afficher » n'est pas coché (S.introSeen, synchronisé avec le compte) ; bouton « ? » pour la relire
   const showIntro = () => { introTab("A"); $("introNo").checked = !!S.introSeen; $("intro").hidden = false; $("introGo").focus(); };
   const closeIntro = () => { S.introSeen = $("introNo").checked; save(); cloudSave(true); $("intro").hidden = true; };
-  $("introGo").onclick = closeIntro; $("help").onclick = showIntro; addEventListener("keydown", ev => { if (ev.key === "Escape" && !$("intro").hidden) closeIntro(); });
+  $("introGo").onclick = closeIntro; $("help").onclick = showIntro; { const tv = $("introTuto"); if (tv) tv.onclick = () => { $("intro").hidden = true; Tuto.lancer(); }; } addEventListener("keydown", ev => { if (ev.key === "Escape" && !$("intro").hidden) closeIntro(); });
   // La célébration en attente (pli de l'Académie) s'affiche EN PREMIER ; l'accueil vient ensuite.
-  setTimeout(() => { if (SP_MIGRATED) { toast("Apprentissage des sorts remis à zéro — Sagesse, Éther et bâtiments conservés"); save(); cloudSave(true); } Academy.setAfter(() => Hud.showAway(() => { if (!S.introSeen) setTimeout(showIntro, 300); })); Academy.celebrate(); }, 400);
+  setTimeout(() => whenAway(() => { if (SP_MIGRATED) { if (!Object.keys(S.sp.learned || {}).length) toast("Apprentissage des sorts remis à zéro — Sagesse, Éther et auxiliaires conservés"); save(); cloudSave(true); } Academy.setAfter(() => Hud.showAway(() => { if (!Tuto.fait()) setTimeout(() => Tuto.lancer(() => { S.introSeen = true; save(); cloudSave(true); }), 400); else if (!S.introSeen) setTimeout(showIntro, 300); })); Academy.celebrate(); }), 400);
   // EFFORT : tout appui sur la page (achats, sorts, decks, onglets…) compte, sauf aide/son/retour. Capture + passif = aucun coût perceptible.
-  addEventListener("pointerdown", ev => { const t = ev.target; if (!t || !t.closest || t.closest("#intro,#help,#snd,a.back,#eth,#sg,#eth2,#sg2,#ethps,#sgps,#numtip,#acW")) return; const n = Date.now(); if ((t.closest("#orb") && n < hot) || (t.closest("#tome") && n < hotG)) return; Spells.effort(); }, { capture: true, passive: true });   // (pas d'effort crédité pendant une pause de surchauffe)
+  addEventListener("pointerdown", ev => { const t = ev.target; if (!t || !t.closest || t.closest("#intro,#tutoG,#help,#snd,a.back,#eth,#sg,#eth2,#sg2,#ethps,#sgps,#numtip,#acW")) return; const n = Date.now(); if ((t.closest("#orb") && n < hot) || (t.closest("#tome") && n < hotG)) return; Spells.effort(); }, { capture: true, passive: true });   // (pas d'effort crédité pendant une pause de surchauffe)
   // Retour natif (◁) : ferme la fenêtre du dessus (nav.js) — mêmes actions que leurs boutons de fermeture
   if (typeof Nav !== "undefined") {
     Nav.add("intro", { open: () => !$("intro").hidden, close: closeIntro });
@@ -634,7 +674,9 @@ addEventListener("DOMContentLoaded", () => {
     Nav.add("gate", { open: () => !$("gate").hidden, close: () => { $("gate").hidden = true; } });
   }
   setInterval(tick, 100); setInterval(save, 5000); setInterval(() => !document.hidden && cloudSave(), 6e4);
-  if (window.auth && window.onAuthStateChanged) window.onAuthStateChanged(window.auth, u => u && cloudLoad(u));
+  if (window.auth && window.onAuthStateChanged) window.onAuthStateChanged(window.auth, u => { if (!u) { finishAway(); return; } try { CHANNEL.verifTesteur(u.uid); } catch (e) {} cloudLoad(u); });
+  else finishAway();
+  setTimeout(() => { if (AWAY_PENDING && !cloudReady) finishAway(); }, navigator.onLine === false ? 3000 : 15000);   // hors connexion : on joue sur la copie locale   // v2.a3.38 : PTU fermé sauf testeurs
   addEventListener("pagehide", () => { save(); cloudSave(true); }); document.addEventListener("visibilitychange", () => { if (document.hidden) { save(); cloudSave(true); } });
   window.Clicker = { state: () => S, calc: Passives.calc, save, fE, fN };   // API pour spells / cloud (étapes suivantes)
 });

@@ -26,7 +26,7 @@ const Spells = (() => {
     ["evo2", "Orbe Lumineux", "A", "V", 60, "Burst direct d'Éther Pur."],
     ["evo3", "Boule de Feu Arcanique", "A", "V", 90, "Frénésie d'impulsions automatiques pendant 10 s (≈ 100 impulsions)."],
     ["evo4", "Météore de l'Académie", "P", "V", 0, "Tous les 100 clics : gains d'Éther et de clic ×2 pendant 15 s (ne se cumule pas avec lui-même)."],
-    ["enc1", "Charme-Personne", "P", "G", 0, "−10% sur le prix des bâtiments du Grimoire (s'active 10 min après l'équipement)."],
+    ["enc1", "Charme-Personne", "P", "G", 0, "−10% sur le prix des auxiliaires du Grimoire (s'active 10 min après l'équipement)."],
     ["enc2", "Suggestion", "P", "G", 0, "+15% de vitesse des Scribes."],
     ["enc3", "Domination d'Esprit", "A", "X", 120, "Toutes les automatisations ×2 pendant 30 s."],
     ["enc4", "Mot de Pouvoir : Obéissance", "P", "G", 0, "Sagesse +20 % en permanence."],
@@ -49,14 +49,14 @@ const Spells = (() => {
     ["tra1", "Alchimie Mineure", "P", "X", 0, "20 % de la Sagesse produite devient de l'Éther (aussi hors ligne). +15 % de micro-fragments."],
     ["tra2", "Fonte des Runes", "A", "V", 90, "Pylônes ×3 pendant 30 s."],
     ["tra3", "Transmutation de Plomb en Or", "A", "V", 120, "Gains d'Éther ×5 pendant 15 s."],
-    ["tra4", "Philosophie de la Matière", "P", "X", 0, "+25% d'efficacité des bâtiments passifs et de micro-fragments."],
-    ["con1", "Portail Mineur", "P", "X", 0, "−5% sur le prix de tous les bâtiments (s'active 10 min après l'équipement)."],
+    ["tra4", "Philosophie de la Matière", "P", "X", 0, "+25% d'efficacité des auxiliaires et de micro-fragments."],
+    ["con1", "Portail Mineur", "P", "X", 0, "−5% sur le prix de tous les auxiliaires (s'active 10 min après l'équipement)."],
     ["con2", "Invocation de Familier", "P", "V", 0, "Un familier frappe le Voile : 1 impulsion par seconde."],
     ["con3", "Cercle de Téléportation", "A", "X", 240, "Remet à zéro le sort actif au plus long CD équipé."],
     ["con4", "Invocation d'Avatar Arcanique", "A", "X", 300, "Voile et Grimoire à pleine puissance (×3) pendant 10 s."],
     // ---- Rang 5 (§7) ----
     ["evo5", "Chaîne d'Éclairs", "A", "V", 150, "20 s : chaque clic du Voile déclenche 1 impulsion supplémentaire."],
-    ["enc5", "Sceau de Prospérité", "A", "G", 180, "30 s : les bâtiments du Grimoire coûtent 20 % de Sagesse en moins."],
+    ["enc5", "Sceau de Prospérité", "A", "G", 180, "30 s : les auxiliaires du Grimoire coûtent 20 % de Sagesse en moins."],
     ["ill5", "Double Reflet", "A", "X", 120, "Le prochain clic de CHAQUE panneau compte ×5."],
     ["nec5", "Légion de Squelettes", "P", "G", 0, "Le scribe spectral grandit : +3 % de tes pages/s (s'ajoute au Squelette Scribe), actif hors ligne."],
     ["abj5", "Égide Totale", "P", "X", 0, "Après une surchauffe du Voile, la pause dure 50 % moins longtemps."],
@@ -192,14 +192,14 @@ const Spells = (() => {
   const r2 = v => String(+(+v).toFixed(2)).replace(".", ","), pc = v => Math.round(v * 100) + " %";
   const SUM = {
     evo1: a => a.imp + " impulsions", evo2: a => r2(a.secs) + " s d'Éther", evo3: a => "Impulsions auto · " + r2(a.dur) + " s", evo4: a => "Éther ×2 · tous les " + a.every + " clics",
-    enc1: m => "Coûts −" + pc(1 - m[0][2]), enc2: m => "Scribes ×" + r2(m[0][2]), enc3: a => "Bâtiments ×2 · " + r2(a.dur) + " s", enc4: m => "Sagesse ×" + r2(m[0][2]),
+    enc1: m => "Coûts −" + pc(1 - m[0][2]), enc2: m => "Scribes ×" + r2(m[0][2]), enc3: a => "Auxiliaires ×2 · " + r2(a.dur) + " s", enc4: m => "Sagesse ×" + r2(m[0][2]),
     ill1: m => "Pages rares ×" + r2(m[0][2]), ill2: a => "Clic ×" + r2(a.mult) + (a.charges > 1 ? " · " + a.charges + " charges" : ""), ill3: m => "Pages rares +" + r2(m[0][2]) + " s", ill4: a => "Sagesse ×" + r2(a.mult) + " · " + r2(a.dur) + " s",
     nec1: m => "Sagesse ×" + r2(m[0][2]), nec2: m => "Scribe spectral " + pc(m[0][2]), nec3: a => pc(a.frac) + " Sagesse → Éther", nec4: m => "Nécrotique ×" + r2(4 + m[0][2]),
     abj1: m => "Limite " + r2(m[0][2]) + " clics/s", abj2: m => "Hors ligne +" + r2(m[0][2]) + " h", abj3: a => "Fin de surchauffe" + (a.immune ? " · " + r2(a.immune) + " s" : ""), abj4: m => "Recharges −" + pc(1 - m[0][2]),
     div1: () => "Prochaine page révélée", div2: m => "Hors ligne ×" + r2(m[0][2]), div3: a => a.pages + " pages rares", div4: m => "Cours −" + pc(1 - m[0][2]),
     tra1: m => pc(m[1][2]) + " Sagesse → Éther", tra2: a => "Pylônes ×" + r2(a.mult) + " · " + r2(a.dur) + " s", tra3: a => "Éther ×" + r2(a.mult) + " · " + r2(a.dur) + " s", tra4: m => "Bâtiments ×" + r2(m[0][2]),
     con1: m => "Coûts −" + pc(1 - m[0][2]), con2: m => m[0][2] + " impulsion/s", con3: () => "Recharge remise à zéro", con4: a => "Tout ×" + r2(a.mult) + " · " + r2(a.dur) + " s",
-    evo5: a => "+" + a.imp + " impulsion/clic · " + r2(a.dur) + " s", enc5: a => "Bâtiments −" + pc(a.cut) + " · " + r2(a.dur) + " s", ill5: a => "Clics ×" + r2(a.mult), nec5: m => "Scribe +" + pc(m[0][2]),
+    evo5: a => "+" + a.imp + " impulsion/clic · " + r2(a.dur) + " s", enc5: a => "Auxiliaires −" + pc(a.cut) + " · " + r2(a.dur) + " s", ill5: a => "Clics ×" + r2(a.mult), nec5: m => "Scribe +" + pc(m[0][2]),
     abj5: m => "Pause −" + pc(1 - m[0][2]), div5: m => "Hors ligne +" + r2(m[0][2]) + " h", tra5: m => "Hors ligne " + pc(m[0][2]) + " Sg → Éther", con5: m => "Taxe −" + pc(1 - m[0][2])
   };
   const sum = s => { try { const f = sch(s.k), x = s.t === "A" || s.id === "evo4" ? Fx.ACT(s.id, f, { buffDur: 0 }) : Fx.PM(s.id, f, { lvl: 4, paliers: CPS_PALIERS, cpsG: CPS_GRIMOIRE }); return SUM[s.id] ? SUM[s.id](x) : ""; } catch (e) { return ""; } };

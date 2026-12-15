@@ -46,6 +46,37 @@
   }
 
   window.CHANNEL = { name: live ? 'live' : 'ptu', live: live, ptu: ptu, lsk: lsk, col: col, clearLocal: clearLocal, wrapFirestore: wrapFirestore, checkWrite: checkWrite };
+  // ÉPOQUE DU PTU (v2.a3.36) : l'augmenter efface, au 1er passage de chaque testeur, ses données PTU LOCALES (clés « ptu-* » seulement, jamais le live).
+  // Sert quand la base PTU a été vidée : sans ça, l'ancienne sauvegarde locale du testeur serait renvoyée dans la nouvelle base à la réouverture.
+  var PTU_EPOCH = 2;
+  if (ptu) { try { if (localStorage.getItem('ptu-epoch') !== String(PTU_EPOCH)) { clearLocal(); localStorage.setItem('ptu-epoch', String(PTU_EPOCH)); } } catch (e) {} }
+  // PTU FERMÉ (v2.a3.36) : en ligne, toute page du PTU (Coffre, Clicker) est redirigée vers ferme.html. En local (localhost) le jeu reste utilisable pour développer.
+  // À LA RÉOUVERTURE : passer PTU_FERME à false (voir MEMOIRE.md « PTU fermé »). Sans effet sur le live (la condition exige le canal PTU).
+  var PTU_FERME = true;
+  var local = ['localhost', '127.0.0.1', '[::1]'].indexOf(h) >= 0;
+  // TESTEURS AUTORISÉS (v2.a3.38) : PTU fermé pour tous SAUF ces comptes Google (uid Firebase). Entrée : adresse du PTU suivie de « ?testeur »
+  // (ex. …/coffre_des_arcanes_dev/?testeur), puis connexion Google. Un compte non listé est renvoyé sur ferme.html dès sa connexion.
+  // Une fois reconnu, l'appareil garde l'accès (clé locale « ptu-testeur ») sans le « ?testeur ». Barrière d'affichage seulement : la vraie
+  // protection des données PTU, ce sont les règles Firestore (voir MEMOIRE.md).
+  var PTU_TESTEURS = ['e7olNUvRKaSdPPhzNMbyJgmAdUu1', 'ZjnCVWvL0rTVorvimZREv1v6mwC2', 'baooiYAim4Ufdxhn33qfjzrnW2A2'];   // Eliéta, pub killer (2e compte de test), cardjho (bêta-testeur) — ajoutés le 2026-12-02
+  var ferme = ptu && PTU_FERME && !local, pageFerme = /\/ferme\.html$/.test(p);
+  var passe = false; try { passe = /[?&]testeur(=|&|$)/.test(location.search) || localStorage.getItem('ptu-testeur') === '1'; } catch (e) {}
+  function versFerme() { try { var me = document.currentScript && document.currentScript.src; location.replace(new URL('ferme.html', me || location.href).href); } catch (e) {} }
+  var src0 = document.currentScript && document.currentScript.src;
+  if (ferme && !pageFerme && !passe) versFerme();
+  // Appelé par le Coffre et le Clicker à chaque changement de connexion : garde ou retire l'accès selon le compte.
+  // TESTS ILLIMITÉS (2026-12-01, demande de l'utilisateur) : sur le PTU SEULEMENT, les comptes testeurs listés ci-dessus n'ont pas de limite
+  // d'entrées par jour (Donjons : Entraînement, Quotidien, Fosse). Toujours faux sur le Live (ptu = false).
+  window.CHANNEL.illimite = function () { return false; };
+  // OUTILS MJ (2026-12-02, demande de l'utilisateur) : PTU SEULEMENT, comptes de PTU_TESTEURS seulement ; toujours faux sur le Live.
+  window.CHANNEL.estTesteur = function (uid) { return !!(ptu && uid && PTU_TESTEURS.indexOf(uid) >= 0); };   // RETIRÉ le 2026-12-02 (demande de l'utilisateur) : plus d'entrées illimitées
+  window.CHANNEL.verifTesteur = function (uid) {
+    if (!ferme || !uid) return;
+    if (PTU_TESTEURS.indexOf(uid) >= 0) { try { localStorage.setItem('ptu-testeur', '1'); } catch (e) {} return; }
+    try { localStorage.removeItem('ptu-testeur'); } catch (e) {}
+    try { location.replace(new URL('ferme.html', src0 || location.href).href); } catch (e) {}
+  };
+
   if (ptu) {
     document.documentElement.classList.add('ptu');                                    // thème orange « Légendaire » + badge (style.css)
     var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', '#2a1204');

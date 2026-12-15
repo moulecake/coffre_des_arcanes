@@ -55,7 +55,7 @@ const ProgLib = (() => {
   const pending = S => { const d = new Set(S.pdone || []); return (S.pend || []).filter(e => e && !d.has(e.k)); };
   const ack = (S, k) => { if (!Array.isArray(S.pdone)) S.pdone = []; if (!S.pdone.includes(k)) S.pdone.push(k); };
   // Règles
-  const slots = sp => Math.max(1, Math.min(EX.rankMax, (sp && sp.rank) | 0 || 1));
+  const slots = sp => Math.max(1, Math.min(EX.rankMax + 1, (sp && sp.rank) | 0 || 1));
   const rankOf = id => +id[3], doneAt = (sp, r) => Object.keys(sp.learned || {}).filter(id => rankOf(id) === r).length;
   const canLearn = (sp, r) => r <= (sp.rank | 0 || 1) && !sp.course && !sp.exam;
   const FILL = [["V0", "G0"], ["V0", "V1", "G0", "G1"]];
@@ -71,6 +71,7 @@ const ProgLib = (() => {
     if (n === 4) o.push({ id: "deck4", ok: (sp.decks || []).some(d => [0, 1, 2, 3].every(i => d.V && d.G && d.V[i] && d.G[i])) }, { id: "ov", ok: ((st && st.ovV) | 0) >= 1 });   // un deck COMPLET (4 + 4) · avoir déclenché la surchauffe du Voile (condition « surchauffe » du §3.2, tranchée ici : tutoriel de la mécanique)
     o.push({ id: "eth", ok: e >= EX.eth[n - 1], have: e, need: EX.eth[n - 1] }, { id: "sg", ok: g >= EX.sg[n - 1], have: g, need: EX.sg[n - 1] });
     if (n === 1) o.push({ id: "spe", ok: !!sp.school });                      // v2.a3.7 : choisir sa spécialité pour pouvoir payer l'examen 1
+    if (n === 5) o.push({ id: "spe2", ok: !!sp.school2 });                    // v2.a3.68 : choisir sa seconde école (récompense de l'examen IV) pour payer l'examen V
     return o;
   }
   // Peut-on s'inscrire à l'examen n ? → { ok, why }

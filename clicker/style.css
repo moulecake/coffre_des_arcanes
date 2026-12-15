@@ -49,7 +49,7 @@ h2{font:900 15px Cinzel,serif;letter-spacing:2px;text-align:center}
 @media (prefers-reduced-motion:reduce){.px .pxc{animation:none}}
 .fl{position:absolute;pointer-events:none;font:700 14px Cinzel,serif;animation:up .9s forwards;text-shadow:0 0 8px #000}
 @keyframes up{to{transform:translateY(-55px);opacity:0}}
-#toast{position:fixed;bottom:20px;left:50%;transform:translate(-50%,90px);padding:10px 20px;border-radius:10px;background:var(--glass);border:1px solid var(--bd);backdrop-filter:blur(20px);transition:transform .3s;z-index:9}
+#toast{position:fixed;bottom:20px;left:50%;transform:translate(-50%,calc(100% + 30px));padding:10px 20px;border-radius:10px;background:var(--glass);border:1px solid var(--bd);backdrop-filter:blur(20px);transition:transform .3s;z-index:9}
 #toast.show{transform:translate(-50%,0)}
 @media(max-width:800px){.duo{grid-template-columns:1fr}.res{width:100%}.chip{flex:1}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -132,7 +132,7 @@ h2{font:900 15px Cinzel,serif;letter-spacing:2px;text-align:center}
   box-shadow:0 0 40px rgba(139,92,246,.2),inset 0 0 40px rgba(0,0,0,.55);transition:border-color .3s,box-shadow .3s}
 .veil.hot{--v1:#e11d48;--v2:#fb7185;border-color:rgba(225,29,72,.55);box-shadow:0 0 40px rgba(225,29,72,.28),inset 0 0 40px rgba(0,0,0,.55)}
 .veil svg{display:block;width:100%;height:100%}
-.vs{fill:#e0e7ff;animation:tw 3s ease-in-out infinite}@keyframes tw{50%{opacity:.12}}
+.vs{fill:#e0e7ff}.vsg{animation:tw 3s ease-in-out infinite}@keyframes tw{50%{opacity:.12}}   /* v2.a3.39 : animation portée par 4 groupes (core.js initVeil) */
 #orbCur{position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:30;opacity:0;transition:opacity .15s}
 #orbCur.on{opacity:1}
 #orbCur::before{content:"";position:absolute;left:-17px;top:-17px;width:34px;height:34px;border-radius:50%;
@@ -468,7 +468,7 @@ body.ac-shake{animation:acShk .09s linear infinite}@keyframes acShk{0%{transform
 @keyframes acFall{0%{opacity:0;transform:translateY(0) rotate(0)}8%{opacity:1}100%{opacity:.9;transform:translateY(110vh) rotate(720deg)}}
 .ac-dwrap{position:relative;min-height:100%;display:grid;place-items:center;padding:24px 14px}
 .ac-dpl{position:relative;width:min(560px,100%);padding:38px 34px 30px;text-align:center;color:#3b2a0a;border-radius:6px;background:radial-gradient(ellipse at 50% 0,#fdf3d0,#f1deae 55%,#dcc387);box-shadow:0 30px 80px rgba(0,0,0,.7),0 0 70px rgba(212,175,55,.35),inset 0 0 60px rgba(120,80,20,.35);outline:2px solid #8a6a22;outline-offset:-12px;animation:acUnfurl 1.8s cubic-bezier(.2,.8,.2,1) both}
-.ac-dpl.hit{animation:acShk .06s linear 6}@keyframes acUnfurl{0%{clip-path:inset(0 0 100% 0);transform:scaleY(.6)}100%{clip-path:inset(0 0 0 0);transform:none}}
+.ac-dwrap.hit{animation:acShk .06s linear 6}@keyframes acUnfurl{0%{clip-path:inset(0 0 100% 0);transform:scaleY(.6)}100%{clip-path:inset(0 0 0 0);transform:none}}
 .ac-dcorner{position:absolute;width:30px;height:30px;border:2px solid #8a6a22}.ac-dcorner.tl{left:18px;top:18px;border-right:0;border-bottom:0}.ac-dcorner.tr{right:18px;top:18px;border-left:0;border-bottom:0}.ac-dcorner.bl{left:18px;bottom:18px;border-right:0;border-top:0}.ac-dcorner.br{right:18px;bottom:18px;border-left:0;border-top:0}
 .ac-dh{font:900 clamp(15px,3.4vw,22px) Cinzel,serif;letter-spacing:.3em;margin-right:-.3em}.ac-dsub{font:italic 500 11px Inter,sans-serif;color:#6b4a15;margin-top:2px}
 .ac-dt1{margin-top:18px;font:900 clamp(20px,5vw,30px) Cinzel,serif;letter-spacing:.14em;color:#7a1f1f;text-shadow:0 1px 0 rgba(255,255,255,.5)}.ac-dline{width:60%;height:2px;margin:12px auto;background:linear-gradient(90deg,transparent,#8a6a22,transparent)}
@@ -675,3 +675,70 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 
 /* v2.a3.30 : « Recommencer à zéro » sous les écoles, aligné sur le bas de l'encart « Spécialisation scellée » */
 @media(min-width:701px){#acSpeB2{grid-template-rows:auto 1fr}#acSpeB2>.ac-cards{grid-column:1;grid-row:1}#acSpeB2>.ac-sdet{grid-column:2;grid-row:1/3}#acSpeB2>.ac-rstz{grid-column:1;grid-row:2;align-self:end;margin-top:0}#acSpeB2.sealed>.ac-sdet{min-height:0}}
+
+/* v2.a3.39 PERF — curseurs masqués et sections hors écran en pause (.ciel-hors posé par ciel.js) ; Mode optimisé (html.perf-lite) */
+#orbCur:not(.on)::before,#quillCur:not(.on) svg{animation-play-state:paused}
+.ciel-hors .vsg,.ciel-hors .ac-ringrot,.ciel-hors .acad-halo,.ciel-hors .acad-eye{animation-play-state:paused}
+html.perf-lite *,html.perf-lite *::before,html.perf-lite *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html.perf-lite .chip,html.perf-lite .pane,html.perf-lite .pbox,html.perf-lite #toast{background-color:rgba(13,17,28,.92)}
+html.perf-lite .vsg,html.perf-lite .ac-ringrot,html.perf-lite .acad-halo,html.perf-lite .acad-eye,html.perf-lite #orbCur::before,html.perf-lite #quillCur svg{animation:none}
+@media(prefers-reduced-motion:reduce){.vsg{animation:none}}
+#perf .pf-b{opacity:0;transform:scale(.5);transform-origin:23px 23px;transition:opacity .25s,transform .3s cubic-bezier(.2,.9,.3,1.4)}#perf.on .pf-b{opacity:1;transform:none}
+#perf .pf-s{animation:tw 2.6s ease-in-out infinite}#perf .pf-s2{animation-delay:-1.3s}#perf.on .pf-s{animation:none;opacity:.45}
+@media(prefers-reduced-motion:reduce){#perf .pf-s{animation:none}}
+/* v2.a3.39 PERF Firefox : le flou d'arrière-plan y est recalculé à chaque image (ciel et Voile animés derrière) → 7 i/s mesurées.
+   Sur Firefox seulement : aucun flou d'arrière-plan (les voiles des modales sont déjà sombres à 70 %+), panneaux un peu plus opaques : rendu quasi identique sur le fond nuit. */
+@supports (-moz-appearance:none){*,*::before,*::after{backdrop-filter:none!important}.chip,.pane{background-color:rgba(13,17,28,.88)}}
+
+/* v2.a3.68 : écoles consultables, badges Spécialité / Seconde école */
+.ac-sc{position:relative}.ac-scb{position:absolute;top:6px;right:6px;padding:1px 7px;border-radius:999px;font:700 9px Inter,sans-serif;font-style:normal;letter-spacing:.04em;color:#fde68a;background:rgba(0,0,0,.45);border:1px solid hsl(var(--h) 70% 60% / .7)}.ac-scb.b2{color:#c4b5fd}
+@media(max-width:700px){.ac-scb{font-size:0;width:9px;height:9px;padding:0;top:5px;right:5px;background:#fde68a}.ac-scb.b2{background:#c4b5fd}}
+.ac-sc.dim{opacity:.55}.ac-sc.dim.on,.ac-sc.dim:hover{opacity:1;filter:none}
+
+/* ---- v2.a3.75 : auxiliaires et paliers achetés ---- */
+.bld-t{margin:6px 2px 0;font:700 11px Cinzel,serif;letter-spacing:2px;text-transform:uppercase;color:var(--dim)}
+.bldw{display:flex;flex-direction:column;gap:4px}.bldw[hidden]{display:none}
+.bpr{display:flex;align-items:center;gap:8px;padding:0 4px 0 46px;min-height:22px}
+.bpc{display:flex;gap:3px;flex:none}
+.bpc i{font:600 8.5px Inter,sans-serif;font-style:normal;width:21px;height:16px;display:grid;place-items:center;border-radius:4px;color:rgba(255,255,255,.28);border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.02);transition:background .3s,color .3s,border-color .3s}
+.voile .bpc i.on{color:#ede9fe;border-color:rgba(167,139,250,.6);background:linear-gradient(180deg,rgba(139,92,246,.45),rgba(91,33,182,.35))}
+.grimoire .bpc i.on{color:#fff7d6;border-color:rgba(212,175,55,.6);background:linear-gradient(180deg,rgba(212,175,55,.4),rgba(146,104,22,.3))}
+.bpc i.dispo{cursor:pointer;color:#fde68a;border-color:rgba(253,230,138,.7);animation:bpPulse 1.8s ease-in-out infinite}
+@keyframes bpPulse{0%,100%{transform:scale(1);opacity:.75}50%{transform:scale(1.12);opacity:1}}
+.bpb{margin-left:auto;min-width:0;padding:3px 9px;border-radius:7px;font:600 10.5px Inter,sans-serif;color:var(--dim);background:transparent;border:1px solid rgba(255,255,255,.08);cursor:default;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bpb .eu{font-size:.9em}
+.bpb.cher{color:#fcd34d;border-color:rgba(253,230,138,.25)}
+.bpb.go{cursor:pointer;color:#fde68a;border-color:rgba(253,230,138,.6);background:rgba(212,175,55,.12)}
+.bpb.go:hover{background:rgba(212,175,55,.22)}
+html.perf-lite .bpc i.dispo{animation:none;transform:scale(1.08)}
+@media(prefers-reduced-motion:reduce){.bpc i.dispo{animation:none}}
+@media(max-width:420px){.bpr{flex-wrap:wrap;padding-left:8px}.bpb{margin-left:0}}
+
+/* ---- v2.a3.76 : visite guidée (Archimage Blanchefleur) ---- */
+.tutoG{position:fixed;inset:0;z-index:9000;display:none}
+.tutoG.on{display:block}
+.tutoG .trou{position:absolute;border-radius:14px;box-shadow:0 0 0 9999px rgba(3,4,12,.78),0 0 0 2px rgba(212,175,55,.85),0 0 26px 4px rgba(167,139,250,.4);transition:left .3s cubic-bezier(.3,.8,.3,1),top .3s cubic-bezier(.3,.8,.3,1),width .3s cubic-bezier(.3,.8,.3,1),height .3s cubic-bezier(.3,.8,.3,1);pointer-events:none}
+.tutoG .bulle{position:absolute;max-width:calc(100vw - 24px);padding:13px 15px 11px;border-radius:14px;background:linear-gradient(180deg,rgba(30,24,52,.97),rgba(16,12,30,.97));border:1px solid rgba(212,175,55,.5);box-shadow:0 14px 34px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.05);font:13px/1.55 Inter,sans-serif;color:#e9e6f5;transition:left .3s cubic-bezier(.3,.8,.3,1),top .3s cubic-bezier(.3,.8,.3,1);animation:tgIn .35s ease-out}
+@keyframes tgIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.tutoG .bulle b.qui{display:flex;align-items:center;gap:6px;font:900 11px Cinzel,serif;letter-spacing:.12em;color:var(--or,#d4af37);margin-bottom:6px;text-transform:uppercase}
+.tutoG .tg-lys{width:18px;height:18px;flex:none;filter:drop-shadow(0 0 4px rgba(241,236,255,.35))}
+.tutoG .tg-t b{color:#fde68a;font-weight:700}
+.tutoG .tg-ctrl{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:11px}
+.tutoG .tg-ctrl small{font-size:10.5px;color:var(--dim,#9a94b8);letter-spacing:.08em}
+.tutoG .tg-ctrl button{padding:4px 11px;border-radius:99px;border:1px solid rgba(255,255,255,.12);background:transparent;font:600 11px Inter,sans-serif;color:var(--dim,#9a94b8);cursor:pointer}
+.tutoG .tg-ctrl button:disabled{opacity:.3;cursor:default}
+.tutoG .tg-ctrl .suiv{border-color:rgba(212,175,55,.55);color:#fde68a;background:rgba(212,175,55,.1)}
+.tutoG .tg-skip{display:block;margin:8px auto 0;padding:2px 6px;border:0;background:none;font:500 10.5px Inter,sans-serif;color:rgba(154,148,184,.7);text-decoration:underline;cursor:pointer}
+.intro-tuto{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;margin:10px 0 0;padding:8px 10px;border-radius:10px;border:1px solid rgba(212,175,55,.35);background:rgba(212,175,55,.06);font:600 12px Inter,sans-serif;color:#fde68a;cursor:pointer}
+.intro-tuto:hover{background:rgba(212,175,55,.14)}
+@media(prefers-reduced-motion:reduce){.tutoG .trou,.tutoG .bulle{transition:none;animation:none}}
+
+/* ---- v2.a3.77 : la ligne des paliers ne fait plus déborder la page (longs prix) : le bouton passe dessous si besoin ---- */
+.duo>.pane,.bldw{min-width:0}
+.bpr{flex-wrap:wrap;min-width:0}
+.bpc{max-width:100%;flex-wrap:wrap}
+.bpb{max-width:100%;white-space:normal;text-align:right}
+@media(max-width:480px){.bpr{padding-left:8px}.bpb{margin-left:0;text-align:left}}
+/* ---- Essais sur téléphone réel (384 px) : plus de débordement de 3 px (dessin #tent) ; les 3 boutons restent sur la ligne du retour ---- */
+html,body{overflow-x:clip}
+@media(max-width:480px){.topl{gap:6px}.topl .back{gap:6px;padding:4px 12px 4px 8px}}

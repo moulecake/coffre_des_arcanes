@@ -13,6 +13,8 @@
 <link rel="stylesheet" href="style.css">
 <!-- Firebase (même projet que le Coffre : la session Google est partagée) -->
 <script src="../channel.js"></script>
+<script src="../mesure.js" defer></script>
+<script src="../ciel.js"></script>   <!-- v2.a3.39 : nuit étoilée allégée + Mode optimisé (partagé avec le Coffre) -->
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-app.js";
   import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.2.0/firebase-auth.js";
@@ -32,6 +34,7 @@
 <script src="academy.js" defer></script>
 <script src="hud.js" defer></script>
 <script src="passives.js" defer></script>
+<script src="tuto.js" defer></script>
 <script src="core.js" defer></script>
 </head>
 <body>
@@ -107,6 +110,15 @@
       <path d="M5 12.5h5.2L17 7v18l-6.8-5.5H5z" fill="url(#sdg)" stroke="#5b3f0c" stroke-width=".9" stroke-linejoin="round"/>
       <g class="snd-w" fill="none" stroke="#a78bfa" stroke-width="2" stroke-linecap="round"><path d="M21 12.2a5.2 5.2 0 0 1 0 7.6"/><path d="M24.2 9a9.6 9.6 0 0 1 0 14"/></g>
       <path class="snd-x" d="M20.5 11l8 10M28.5 11l-8 10" fill="none" stroke="#fb7185" stroke-width="2.2" stroke-linecap="round"/></svg>
+  </button>
+  <!-- v2.a3.39 : Mode optimisé (ciel.js, réglage partagé avec Options du Coffre) — lune + étoiles qui scintillent ; éclair azur quand le mode est actif -->
+  <button class="tool" id="perf" aria-label="Activer ou couper le Mode optimisé" title="Mode optimisé : désactivé" aria-pressed="false">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="pfm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff1b0"/><stop offset=".55" stop-color="#d4af37"/><stop offset="1" stop-color="#8a6a1d"/></linearGradient>
+      <linearGradient id="pfz" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bae6fd"/><stop offset="1" stop-color="#0284c7"/></linearGradient></defs>
+      <circle cx="16" cy="16" r="11.5" fill="rgba(109,91,208,.14)" stroke="rgba(196,181,253,.35)" stroke-width=".8" stroke-dasharray="1.6 2.2"/>
+      <path d="M17.6 6.6a9.6 9.6 0 1 0 7.6 15.6 7.8 7.8 0 1 1-7.6-15.6z" fill="url(#pfm)" stroke="#5b3f0c" stroke-width=".8" stroke-linejoin="round"/>
+      <path class="pf-s" d="M22.4 7.4l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z" fill="#fff7d6"/><path class="pf-s pf-s2" d="M26 14.2l.55 1.25 1.25.55-1.25.55-.55 1.25-.55-1.25-1.25-.55 1.25-.55z" fill="#a5f3fc"/>
+      <path class="pf-b" d="M24.6 18.4l-4 5.6h3l-1.6 5.2 5.4-6.8h-3.1l1.9-4z" fill="url(#pfz)" stroke="#0c4a6e" stroke-width=".6" stroke-linejoin="round"/></svg>
   </button>
   <button class="tool" id="help" aria-label="Revoir le message d'accueil" title="Revoir le message d'accueil">
     <svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="hpg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c4b5fd"/><stop offset="1" stop-color="#6d5bd0"/></linearGradient></defs>
@@ -230,6 +242,7 @@
   <div class="intro-list lex" id="introLex" hidden></div>
   <label class="intro-chk"><input type="checkbox" id="introNo"><span class="cbx"></span><span>Ne plus afficher ce message</span></label>
   <button class="intro-go" id="introGo">Commencer l'aventure</button>
+  <button type="button" class="intro-tuto" id="introTuto"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3c-1.6 2.6-1.6 6 0 9 1.6-3 1.6-6.4 0-9z" fill="none" stroke="#f1ecff" stroke-width="1.2"/><path d="M11.4 11.5C8.6 10.2 5.6 10.8 4.2 13c2.6.2 4.9 1 7 2.6M12.6 11.5c2.8-1.3 5.8-.7 7.2 1.5-2.6.2-4.9 1-7 2.6" fill="none" stroke="#f1ecff" stroke-width="1.2" stroke-linecap="round"/><path d="M8 16.2h8M12 15.5V21" stroke="#d4af37" stroke-width="1.4" stroke-linecap="round"/></svg>Revoir la visite guidée de l'Archimage Blanchefleur</button>
   <div class="intro-hint">Tu pourras le relire avec le bouton « ? » en haut de la page.</div>
 </div></div>
 <div id="pick" hidden><div class="pbox">
@@ -268,6 +281,6 @@
 <div id="acCele" hidden><div id="acCeleB" class="ac-celeb" role="dialog" aria-modal="true"></div></div>
 <div id="numtip" role="status" aria-live="polite"></div>
 <div id="toast"></div>
-<footer class="ck-legal"><span>© 2026 Moulecake Corporation Company · Le Coffre des Arcanes</span><nav><a href="../?legal=mentions">Mentions légales</a><a href="../?legal=confidentialite">Confidentialité &amp; cookies</a><a href="../?legal=accessibilite">Accessibilité</a></nav></footer>
+<footer class="ck-legal"><span>© 2026 Moulecake Corporation Company · Le Coffre des Arcanes</span><nav><a href="../?legal=mentions">Mentions légales</a><a href="../?legal=cgu">CGU</a><a href="../?legal=confidentialite">Confidentialité &amp; cookies</a><a href="../?legal=accessibilite">Accessibilité</a><a href="javascript:void(0)" onclick="Mesure.ouvrir()">Gérer les cookies</a></nav></footer>
 </body>
 </html>

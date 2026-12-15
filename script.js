@@ -9,7 +9,7 @@
 // ============================================================
 // Adresse propre : on masque « index.html » dans la barre d'adresse (affichage seulement).
 if (/index\.html$/.test(location.pathname)) history.replaceState(null, "", location.pathname.replace(/index\.html$/, "") + location.search + location.hash);
-const CURRENT_VERSION = "2.3.1";
+const CURRENT_VERSION = "2.4.0";
 document.querySelectorAll('[id="app-version"]').forEach(e => { e.textContent = CURRENT_VERSION; });   // 2 pieds de page (accueil + app)
 
 // DROP RATES — C:40 | PC:25 | R:20 | TR:8 | L:5 | A:2
@@ -33,6 +33,8 @@ const soundOn = () => getPrefs().sound !== false;
 function openOptionsModal(){
   const p=getPrefs(); document.getElementById('opt-sound').checked=p.sound!==false; document.getElementById('opt-vibe').checked=p.vibe!==false;
   document.getElementById('opt-push').checked=p.push!==false && ('Notification' in window) && Notification.permission==='granted';
+  const op=document.getElementById('opt-perf'); if(op) op.checked=!!(window.Ciel&&Ciel.lite());
+  const om=document.getElementById('opt-mesure'); if(om) om.checked=!!(window.Mesure&&Mesure.etat()===1);   // v2.a3.67   // v2.a3.39 : Mode optimisé (ciel.js)
   document.getElementById('options-modal').style.display='flex';
 }
 function closeOptionsModal(){ document.getElementById('options-modal').style.display='none'; }
@@ -151,13 +153,42 @@ let state = {
 // À l'enregistrement, chaque clé est remplacée par un identifiant court = paramètre « vf= » du lien (ex. amulette-de-cicatrisation).
 // À la lecture, identifiants ET anciennes clés longues sont acceptés → migration automatique, sans perte.
 // Sécurités : un identifiant absent ou en double dans data.js n'est PAS compacté (clé longue conservée) ; si data.js n'est pas chargé, rien n'est converti.
+// BASCULE OBJETS MCC (v2.a3.38) : le catalogue vient de data/objets.js (OBJETS, ids stables obj-NNNN). data.js n'est plus chargé.
+//  • En mémoire, la clé reste « Nom|#obj-NNNN|Type|Rareté » (même forme qu'avant : le reste du code est inchangé).
+//  • Enregistré : obj-NNNN. Relu : obj-NNNN, ancien slug aidedd (table OBJETS_ALIAS via objetDeSlug), ancienne clé longue (slug du lien vf=),
+//    repère « x|#|Objet inconnu|C » (créé par une ancienne version de l'appli). Un identifiant inconnu est GARDÉ tel quel, jamais supprimé.
+// Contrôle sur les vraies données avant toute bascule : node scripts/check-migration-objets.js <sauvegarde>
 // ============================================================
+const TYPE_LABEL = { arme: 'Arme', armure: 'Armure', anneau: 'Anneau', potion: 'Potion', parchemin: 'Parchemin', baguette: 'Baguette', baton: 'Bâton', sceptre: 'Sceptre', merveilleux: 'Objet merveilleux' };
+const loots = (typeof OBJETS !== 'undefined' && OBJETS.length) ? OBJETS.map(o => o.nom + '|#' + o.id + '|' + (TYPE_LABEL[o.type] || 'Objet merveilleux') + '|' + o.rarete) : [];
 const LOOT_ID = {}, LOOT_BY_ID = {};
-const slugOfLine = l => { try { return new URL(l.split('|')[1]).searchParams.get('vf') || ''; } catch (e) { return ''; } };
+const slugOfLine = l => { const p = String(l).split('|')[1] || ''; if (/^#obj-\d{4}c?$/.test(p)) return p.slice(1); try { return new URL(p).searchParams.get('vf') || ''; } catch (e) { return ''; } };
+// identifiant stable d'une clé quelconque (courte ou longue) ; '' si inconnu
+const objIdOf = k => {
+  if (!k.includes('|')) return LOOT_BY_ID[k] ? k : ((typeof objetDeSlug === 'function' && objetDeSlug(k)) || '');
+  const ph = k.match(/^([a-z0-9-]+)\|#\|Objet inconnu\|C$/i); if (ph) return objIdOf(ph[1]);
+  const s = slugOfLine(k); return s ? objIdOf(s) : '';
+};
+// ============================================================
+// OBJETS CHROMATIQUES (v2.a3.39) — version « brillante » de chaque objet, valeur de collection seulement (mêmes stats).
+//  • Clé : « obj-NNNNc » (sans caractère spécial : les anciennes versions de l'appli la gardent intacte via le repère « Objet inconnu »).
+//  • Tirage : selon la rareté de l'objet tombé (★ réglage CHROMA_RATE) + GARANTIE : au plus CHROMA_PITIE coffres sans chromatique
+//    (state.chromaLast = nombre de coffres ouverts au dernier chromatique ; fusion = max). Simulation : scripts/simulations/chromatiques.js.
+//  • Collection principale et classement : un chromatique compte comme l'objet normal (pas d'unique en plus) ; compteur « ✦ » à part.
+//  • Un doublon chromatique ne se recycle pas (gardé pour une future transmutation).
+// ============================================================
+const CHROMA_RATE = { C: .01, PC: .012, R: .015, TR: .025, L: .035, A: .05 }, CHROMA_PITIE = 60;
+const CHROMA_OF = {};                                    // ligne normale → ligne chromatique
+const isChroma = k => /\|#obj-\d{4}c\|/.test(k) || /^obj-\d{4}c$/.test(k);
+const baseKeyOf = k => !isChroma(k) ? k : (k.includes('|') ? k.replace(/(#obj-\d{4})c\|/, '$1|') : k.slice(0, -1));
+const uniquesDe = inv => new Set(Object.keys(inv || {}).filter(k => inv[k] > 0).map(baseKeyOf)).size;     // objets uniques (normal ou chromatique = 1)
+const chromaDe = inv => Object.keys(inv || {}).filter(k => inv[k] > 0 && isChroma(k)).length;
 (function buildLootIds(){
   if (typeof loots === 'undefined' || !loots.length) return;
   const count = {}; loots.forEach(l => { const id = slugOfLine(l); if (id) count[id] = (count[id] || 0) + 1; });
   loots.forEach(l => { const id = slugOfLine(l); if (id && count[id] === 1 && /^[a-z0-9-]+$/i.test(id)) { LOOT_ID[l] = id; LOOT_BY_ID[id] = l; } });
+  // CHROMATIQUES : chaque objet du catalogue a sa version « obj-NNNNc » (même nom/type/rareté), clé distincte dans le même inventaire
+  loots.forEach(l => { const id = LOOT_ID[l]; if (!id || !/^obj-\d{4}$/.test(id)) return; const c = l.replace('|#' + id + '|', '|#' + id + 'c|'); CHROMA_OF[l] = c; LOOT_ID[c] = id + 'c'; LOOT_BY_ID[id + 'c'] = c; });
 })();
 function packInventory(inv) {
   const out = {}, ok = Object.keys(LOOT_BY_ID).length > 0;
@@ -168,22 +199,21 @@ function packInventory(inv) {
   }
   return out;
 }
-// ⚠ TEMPORAIRE — À SUPPRIMER APRÈS LE 2026-11-24 (rappel : MEMOIRE.md « RAPPELS » + mémoire Claude).
-// Correctif « raretés » : data.js a été corrigé (les « peu commun » étaient tagués |C, ils sont maintenant |PC). Les inventaires déjà enregistrés
-// contiennent encore l'ancienne ligne (…|C). Toute clé longue NON canonique dont l'identifiant `vf=` correspond à un objet actuel de data.js
-// est donc RAMENÉE sur la ligne actuelle (…|PC) et ses quantités sont AJOUTÉES (jamais écrasées, jamais perdues). L'ancienne clé disparaît ensuite
-// à l'enregistrement suivant (le champ `state` est remplacé en entier). Pour désactiver : passer TEMP_RARITY_FIX à false puis supprimer ce bloc.
+// ⛔ PERMANENT DEPUIS v2.a3.38 — NE PAS SUPPRIMER. La branche « clé longue ancienne » d'unpackInventory (ci-dessous) ramène sur la ligne actuelle
+// du catalogue, en ADDITIONNANT les copies : les anciennes clés longues (lien aidedd, ancienne rareté |C/|ART) et les repères « x|#|Objet inconnu|C »
+// laissés par une ancienne version de l'appli. Un joueur absent des semaines (ou un téléphone resté sur une vieille version) en a besoin.
+// Seule la constante TEMP_RARITY_FIX (plus utilisée nulle part) pourra être retirée un jour.
 const TEMP_RARITY_FIX = true;
 function unpackInventory(inv) {
   const out = {}, legacy = [], ok = Object.keys(LOOT_BY_ID).length > 0;
   for (const k in (inv || {})) {
     const c = inv[k]; if (!(c > 0)) continue;
-    if (!k.includes('|')) {                              // identifiant court → ligne actuelle de data.js (ou repère si l'objet a disparu)
-      const full = (ok && LOOT_BY_ID[k]) || (k + '|#|Objet inconnu|C');
-      out[full] = Math.max(out[full] || 0, c); continue;   // doublon id / clé longue identique : on garde le max
+    if (!k.includes('|')) {                              // identifiant court (obj-NNNN ou ancien slug) → ligne actuelle du catalogue (ou repère si inconnu)
+      const full = (ok && LOOT_BY_ID[objIdOf(k)]) || (k + '|#|Objet inconnu|C');
+      out[full] = Math.max(out[full] || 0, c); continue;   // même objet sous deux formes (slug et obj-NNNN) : on garde le max
     }
-    if (TEMP_RARITY_FIX && ok && !LOOT_ID[k]) {          // clé longue qui n'est plus une ligne actuelle de data.js
-      const canon = LOOT_BY_ID[slugOfLine(k)];
+    if (ok && !LOOT_ID[k]) {                             // clé longue ancienne (lien aidedd, vieille rareté) ou repère « Objet inconnu » d'une ancienne version : ramenée sur la ligne actuelle, copies ADDITIONNÉES
+      const canon = LOOT_BY_ID[objIdOf(k)];
       if (canon && canon !== k) { legacy.push([canon, c, k]); continue; }
     }
     out[k] = Math.max(out[k] || 0, c);
@@ -205,7 +235,7 @@ function unpackInventory(inv) {
 const SCHEMA = 2, BASE_KEY = CHANNEL.lsk('arcane-base'), LOCALBK_KEY = CHANNEL.lsk('arcane-localbackup');
 let _cloudLoaded = false, _syncing = false, _syncAgain = false, _dirty = false, _syncT = 0, _mut = 0, _base = null, _lastSync = null;
 // Vrai si l'inventaire contient des clés longues convertibles (ancien format / ancienne rareté).
-const needsRepack = inv => Object.keys(LOOT_BY_ID).length > 0 && Object.keys(inv || {}).some(k => k.includes('|') && (LOOT_ID[k] || (TEMP_RARITY_FIX && LOOT_BY_ID[slugOfLine(k)])));
+const needsRepack = inv => Object.keys(LOOT_BY_ID).length > 0 && Object.keys(inv || {}).some(k => k.includes('|') ? !!(LOOT_ID[k] || LOOT_BY_ID[objIdOf(k)]) : (!LOOT_BY_ID[k] && !!objIdOf(k)));   // v2.a3.38 : un ancien slug aidedd compte aussi (→ copie preMigration)
 const dataOk = () => Object.keys(LOOT_BY_ID).length > 0;
 const copyInv = inv => Object.assign({}, inv);
 const serializeStateOf = st => Object.assign({}, st, { inventory: packInventory(st.inventory) });
@@ -213,7 +243,7 @@ const serializeState = () => serializeStateOf(state);
 const unpackState = cs => Object.assign({}, cs, { inventory: unpackInventory(cs.inventory) });
 const snapLocal = () => Object.assign({}, state, { inventory: copyInv(state.inventory) });
 const freshState = () => ({ version: CURRENT_VERSION, keys: MAX_KEYS, lastRegen: Date.now(), inventory: {}, chestsOpened: 0, fragments: 0, pseudo: '' });
-const snapBase = st => ({ uid: st.uid || '', rev: st.rev || 0, inv: copyInv(st.inventory), keys: st.keys || 0, fragments: st.fragments || 0, clickerClaimed: st.clickerClaimed || 0, chestsOpened: st.chestsOpened || 0, spGot: st.spGot || 0, spUsed: st.spUsed || 0 });
+const snapBase = st => ({ uid: st.uid || '', rev: st.rev || 0, inv: copyInv(st.inventory), keys: st.keys || 0, fragments: st.fragments || 0, clickerClaimed: st.clickerClaimed || 0, donjonsClaimed: st.donjonsClaimed || 0, chestsOpened: st.chestsOpened || 0, spGot: st.spGot || 0, spUsed: st.spUsed || 0, lastRegen: st.lastRegen || 0 });
 function loadBase() { try { const b = JSON.parse(localStorage.getItem(BASE_KEY) || 'null'); if (b) b.inv = unpackInventory(b.inv); return b; } catch (e) { return null; } }
 function storeBase(b) { _base = b; try { localStorage.setItem(BASE_KEY, JSON.stringify(Object.assign({}, b, { inv: packInventory(b.inv) }))); } catch (e) {} }
 function ensureSuperset(inv, ref) { for (const k in (ref || {})) if (ref[k] > 0 && !(inv[k] > 0)) inv[k] = ref[k]; return inv; }
@@ -248,8 +278,13 @@ function mergeStates(base, L, C) {
   while (frag >= FRAGS_PER_KEY) { frag -= FRAGS_PER_KEY; keys++; }
   M.keys = keys; M.fragments = frag;
   M.clickerClaimed = Math.max(L.clickerClaimed || 0, C.clickerClaimed || 0);
+  if (L.donjonsClaimed != null || C.donjonsClaimed != null) M.donjonsClaimed = Math.max(L.donjonsClaimed || 0, C.donjonsClaimed || 0);   // pont Donjons → Coffre (idempotent, comme le Clicker)
+  { const bt = [...new Set([].concat(C.donjonsButin || [], L.donjonsButin || []))]; if (bt.length) M.donjonsButin = bt; }   // objets des Donjons déjà récupérés (clés k) : union, jamais retirés
+  if (L.chromaLast != null || C.chromaLast != null) M.chromaLast = Math.max(L.chromaLast || 0, C.chromaLast || 0);   // garantie des chromatiques : repère le plus récent
   M.patchSeen = newerVer(L.patchSeen, C.patchSeen);                        // dernier patchnote lu : le plus récent des deux
-  M.lastRegen = keys >= MAX_KEYS ? Date.now() : (base ? Math.min(L.lastRegen || Date.now(), C.lastRegen || Date.now()) : (C.lastRegen || Date.now()));
+  // v2.a3.66 : recharge des clés à 3 voies (avant : le plus ANCIEN des deux → la période déjà rechargée sur l'autre appareil l'était une 2e fois)
+  const lrL = L.lastRegen || 0, lrC = C.lastRegen || 0, lrB = base ? base.lastRegen || 0 : null;
+  M.lastRegen = keys >= MAX_KEYS ? Date.now() : !base ? (lrC || Date.now()) : lrL === lrB ? (lrC || Date.now()) : lrC === lrB ? (lrL || Date.now()) : Math.max(lrL, lrC) || Date.now();
   M.pseudo = C.pseudo || L.pseudo || '';
   if (L.perso && (!C.perso || (L.perso.ts || 0) > (C.perso.ts || 0))) M.perso = L.perso;
   { const st = cstMerge(L.st, C.st); if (st) M.st = st; }   // statistiques du Coffre : max par clé, jalons les plus anciens
@@ -291,7 +326,7 @@ async function syncState(reason) {
       if (merged.pseudo) { body.pseudo = merged.pseudo; fields.push('pseudo'); }
       Object.keys(bk).forEach(k => fields.push('backups.' + k)); if (Object.keys(bk).length) body.backups = bk;
       tx.set(ref, body, { mergeFields: fields });
-      res = { merged, mode, hadBase: !!base, foreign, clickerEarned: data.clicker && data.clicker.earned, backups: Object.keys(bk), ck: data.clicker && data.clicker.json };
+      res = { merged, mode, hadBase: !!base, foreign, clickerEarned: data.clicker && data.clicker.earned, donjonsEarned: data.donjons && data.donjons.earned, donjonsButin: data.donjons && data.donjons.butin, backups: Object.keys(bk), ck: data.clicker && data.clicker.json };
     });
     if (res.foreign) { try {                                                                     // copie de sécurité locale de l'état de l'autre compte (3 max)
       localStorage.setItem(LOCALBK_KEY + '-' + Date.now(), JSON.stringify(serializeStateOf(L0)));
@@ -460,7 +495,7 @@ let _lbSig = '';
 async function syncLeaderboardDoc() {
   const u = window.auth?.currentUser; if (!u || !window.db || !state.pseudo) return;
   const inv = state.inventory || {};
-  const discovered = Object.keys(inv).filter(k => inv[k] > 0).length;
+  const discovered = uniquesDe(inv);
   const total = Object.keys(inv).reduce((a, k) => a + (inv[k] > 0 ? inv[k] : 0), 0);
   const chests = state.chestsOpened || 0, school = clickerSp().school || '', sig = [state.pseudo, discovered, total, chests, school].join('|');
   if (sig === _lbSig) return; _lbSig = sig;
@@ -478,7 +513,7 @@ async function syncLeaderboardDoc() {
 // Fusion cloud (mergeStates) : max par clé (deux appareils en parallèle ne s'additionnent pas, comme le clicker), jalon = le plus ancien.
 // Écriture : en mémoire (accumulateur), versée dans state à chaque saveState() — aucune synchro supplémentaire.
 // ============================================================
-const CST_RET = 120, CST_DAY = new Set(['sess', 'vis', 'open', 'rec', 'regen', 'promo', 'clk', 'mimic']);
+const CST_RET = 120, CST_DAY = new Set(['sess', 'vis', 'open', 'rec', 'regen', 'promo', 'clk', 'mimic', 'ov']);   // ov = cartes d'objets ouvertes (v2.a3.38)
 const _cst = {};
 const cstDay = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 function cst(k, v) { _cst[k] = (_cst[k] || 0) + (v == null ? 1 : v); }            // compteur (« open.L » = sous-compteur)
@@ -527,22 +562,36 @@ function richText(el, txt) {
   });
 }
 function renderPatchnotes() {
+  // v2.a3.73 : patchnote COMPACT. Une section avec `h` (accroche d'une ligne) montre titre + accroche, et ses détails derrière
+  // un fin « Lire plus » ; sans `h`, les détails restent visibles (anciennes entrées). Les versions précédentes sont rangées
+  // dans un seul repli « Versions précédentes », pour ne pas faire peur avec trop de texte.
   const list = document.getElementById('patch-list'); list.textContent = '';
-  const openI = Math.max(0, PATCHNOTES.findIndex(n => !n.fold));                   // v2.3.1 : « fold: true » = entrée REPLIÉE par défaut (petit correctif) ; on ouvre la 1re entrée non repliée
-  PATCHNOTES.forEach((n, i) => {
-    const d = document.createElement('details'); d.className = 'pv' + (i === 0 ? ' cur' : ''); if (i === openI) d.open = true;
+  const entree = (n, i, ouvert) => {
+    const d = document.createElement('details'); d.className = 'pv' + (i === 0 ? ' cur' : ''); if (ouvert) d.open = true;
     const sm = document.createElement('summary'); sm.append(document.createTextNode('V' + n.v + ' — « ' + n.name + ' »'));
     if (i === 0) { const bd = document.createElement('span'); bd.className = 'pv-badge'; bd.textContent = _patchAuto ? 'NOUVEAU' : 'ACTUELLE'; sm.append(bd); }
     d.append(sm);
     const body = document.createElement('div'); body.className = 'pv-body';
     if (n.gift) { const g = document.createElement('div'); g.className = 'pv-gift'; g.textContent = '🎁 ' + n.gift; body.append(g); }
     n.sections.forEach(sec => {
-      const s = document.createElement('div'), h = document.createElement('h4'), ul = document.createElement('ul'); s.className = 'pv-sec'; h.textContent = sec.t;
+      const s = document.createElement('div'), h = document.createElement('h4'), ul = document.createElement('ul'); s.className = 'pv-sec'; h.textContent = sec.t; s.append(h);
       sec.items.forEach(it => { const li = document.createElement('li'); richText(li, it); ul.append(li); });
-      s.append(h, ul); body.append(s);
+      if (sec.h) {
+        s.classList.add('court'); const p = document.createElement('p'); p.className = 'pv-hook'; richText(p, sec.h); s.append(p);
+        const m = document.createElement('details'); m.className = 'pv-more'; const ms = document.createElement('summary'); ms.textContent = 'Lire plus'; m.append(ms, ul); s.append(m);
+      } else s.append(ul);
+      body.append(s);
     });
-    d.append(body); list.append(d);
-  });
+    d.append(body); return d;
+  };
+  list.append(entree(PATCHNOTES[0], 0, true));
+  if (PATCHNOTES.length > 1) {
+    const old = document.createElement('details'); old.className = 'pv-old';
+    const os = document.createElement('summary'); os.textContent = 'Versions précédentes (' + (PATCHNOTES.length - 1) + ')'; old.append(os);
+    const box = document.createElement('div'); box.className = 'pv-oldlist';
+    PATCHNOTES.slice(1).forEach((n, k) => box.append(entree(n, k + 1, false)));
+    old.append(box); list.append(old);
+  }
 }
 function openPatchnotes(auto) {
   if (!auto) cst('patch');
@@ -564,6 +613,7 @@ function afterEntry() {                                                         
 
 // MISE À JOUR : une seule fois par joueur, quel que soit le nombre de versions sautées → clés remises à MAX_KEYS (jamais réduites).
 // L'inventaire n'est JAMAIS touché. Appelée après chaque fusion local/cloud (le cloud écrase `version` et `keys`).
+// v2.a3.69 : « appui simulé » sur Ouvrir le coffre : nouveau joueur (aucun coffre ouvert) ou clés offertes par une mise à jour ; s'arrête à la 1re ouverture
 function applyVersionUpdate() {
   if (state.version === CURRENT_VERSION) return;
   const first = !state.version;                         // sauvegarde sans version (très ancienne) : on aligne sans cadeau superflu
@@ -579,6 +629,7 @@ function applyVersionUpdate() {
 // REGEN
 // ============================================================
 function processRegen(){
+  if (_authPending || (window.auth?.currentUser && !_cloudLoaded)) return;   // v2.a3.66 : jamais avant la synchro (sinon recharge comptée sur les deux appareils)
   const now = Date.now();
   const elapsed = now - state.lastRegen;
   const charges = Math.floor(elapsed / REGEN_MS);
@@ -615,6 +666,10 @@ function updateTimer(){
   }
   refreshSpecialChest();
   fitKeys();
+  // v2.a3.69 : le bouton suit toujours les clés (regen, fragments du Grimoire/Donjons, recyclage, synchro) ; jamais pendant une ouverture ou la révélation
+  try { const ob = document.getElementById('open-btn');
+    if (ob && !isAnimating && !_mmRun && ob.style.display !== 'none') { const dis = _authPending || !canOpen(); if (ob.disabled !== dis) ob.disabled = dis; }
+    if (ob) ob.classList.toggle('hint', !ob.disabled); } catch (e) {}   // v2.a3.71 : appui simulé dès que des clés sont disponibles
 
   // Timer
   if(state.keys >= MAX_KEYS){
@@ -640,16 +695,8 @@ function updateTimer(){
 // ============================================================
 // STARS
 // ============================================================
-function initStars(){
-  const c=document.getElementById('stars');
-  for(let i=0;i<80;i++){
-    const s=document.createElement('div');
-    s.className='star';
-    const sz=Math.random()*2+1;
-    s.style.cssText=`width:${sz}px;height:${sz}px;top:${Math.random()*100}%;left:${Math.random()*100}%;--d:${2+Math.random()*4}s;--delay:${-Math.random()*4}s;opacity:${Math.random()*.5}`;
-    c.appendChild(s);
-  }
-}
+// v2.a3.39 : les 80 <div class="star"> animées une à une sont remplacées par 5 calques canvas (ciel.js, partagé avec le Clicker)
+function initStars(){ if (window.Ciel) Ciel.init(); }
 
 // ============================================================
 // RARITY TABLES
@@ -816,64 +863,165 @@ document.addEventListener('click', e => { const t = e.target.closest && e.target
 // OPEN CHEST
 // ============================================================
 let isAnimating=false;
-function openChest(){
+// ============================================================
+// v2.a3.70 — NOUVELLE OUVERTURE : charge du coffre, écran blanc (la marque du jeu), la VRAIE carte de l'objet jaillit
+// du coffre en grand (même carte que « Voir la carte ») ; à sa fermeture, le bloc de résultat avec « Ouvrir un autre coffre ».
+// Sons « enhanced » (sonCharge / sonImpact / sonRevelation) ; les sons d'origine restent (playClickSound…) pour un futur skin « son OG ».
+// ============================================================
+const CHARGE_S = 2.1;   // v2.a3.71 : un poil plus long pour le suspense (1,5 s avant)
+const sonOG = () => { const p = getPrefs(); return p.son === 'og' || p.sonOG === true; };   // Personnalisation › Son d'ouverture
+function openChest(){ return openChestV2(); }   // v2.a3.72 : l'ancienne ouverture (openChestOG) est retirée ; ses sons restent (Personnalisation › Son d'ouverture › Originel)
+// tirage + inscription dans l'inventaire (logique d'origine, inchangée)
+function tirerLoot(special){
+  let bonusFr = 0, rarity = rollRarity();
+  if(special){ const r = rollSpecial(); rarity = r.rarity; bonusFr = r.frags; }
+  const lootStr = rollLoot(rarity);
+  const [name, , type, actualRarity] = lootStr.split('|');
+  const finalRarity = actualRarity || rarity;
+  if (state.chromaLast == null) state.chromaLast = state.chestsOpened || 0;
+  const chroma = !!CHROMA_OF[lootStr] && ((state.chestsOpened || 0) + 1 - state.chromaLast >= CHROMA_PITIE || Math.random() < (CHROMA_RATE[finalRarity] || .01));
+  const gotKey = chroma ? CHROMA_OF[lootStr] : lootStr;
+  state.inventory[gotKey] = (state.inventory[gotKey] || 0) + 1;
+  state.chestsOpened = (state.chestsOpened || 0) + 1;
+  if (chroma) { state.chromaLast = state.chestsOpened; cst('chroma'); cst('chroma.' + finalRarity); cstMs('chroma'); }
+  cst('open'); cst('open.' + finalRarity); if(special){ cst('spOpen'); cst('spOpen.' + finalRarity); if(bonusFr) cst('spFr', bonusFr); } cstMs('open');
+  let forged = 0;
+  if(bonusFr){ state.fragments = (state.fragments || 0) + bonusFr; while(state.fragments >= FRAGS_PER_KEY){ state.fragments -= FRAGS_PER_KEY; state.keys++; forged++; } }
+  saveState();
+  const link = gotKey.split('|')[1] || '', oid = /^#obj-\d{4}c?$/.test(link) ? link.slice(1) : '';
+  return { name, link, type, rarity: finalRarity, chroma, special, bonusFr, forged, oid };
+}
+function openChestV2(){
+  try { const ob = document.getElementById('open-btn'); if (ob) ob.classList.remove('hint'); } catch (e) {}
   if(_authPending){ showToast('⏳ Synchronisation avec ton compte…'); return; }
-  const special = specialPending() > 0;                          // le coffre de l'Artefact passe TOUJOURS en premier, avec sa propre clé
+  const special = specialPending() > 0;
   if(isAnimating||(!special&&state.keys<=0)) return;
-  playClickSound();
-  isAnimating=true;
+  isAnimating = true;
+  if(sonOG()) playClickSound(); else sonCharge();
   if(special) state.spUsed=(state.spUsed||0)+1;
   else { state.keys--; if(state.keys===MAX_KEYS-1) state.lastRegen=Date.now(); }
   saveState(); updateTimer();
-
-  const btn=document.getElementById('open-btn');
-  const chest=document.getElementById('chest-svg');
-  const glow=document.getElementById('chest-glow');
-  btn.disabled=true;
-  chest.classList.add('shake');
-  glow.style.animation='breathe 0.3s ease-in-out infinite';
-
+  const btn = document.getElementById('open-btn'), chest = document.getElementById('chest-svg'), glow = document.getElementById('chest-glow'), wrap = document.getElementById('chest-wrap');
+  btn.disabled = true; chest.style.animationDuration = (sonOG() ? 1.5 : CHARGE_S) + 's'; chest.classList.add('shake'); wrap.classList.add('charge');
+  glow.style.animation = 'breathe 0.3s ease-in-out infinite';
+  const L = tirerLoot(special);
+  if (L.oid) { try { fetch('data/svg/' + L.oid.replace(/c$/, '') + '.svg'); } catch (e) {} }   // l'illustration arrive pendant la charge
+  if(navigator.vibrate && getPrefs().vibe!==false) navigator.vibrate([20,80,20,70,25,55,30,45,40,35,50,25,70]);
   setTimeout(()=>{
-    const flash=document.getElementById('flash');
-    flash.style.opacity='1';
-    if(navigator.vibrate && getPrefs().vibe!==false) navigator.vibrate([80,30,120]);
-    playImpactSound();
-
+    const flash = document.getElementById('flash');
+    flash.classList.add('fort'); flash.style.opacity = '1';
+    if(navigator.vibrate && getPrefs().vibe!==false) navigator.vibrate([120,40,200]);
+    if(sonOG()) playImpactSound(); else sonImpact(L.rarity);
     setTimeout(()=>{
-      flash.style.opacity='0';
-      document.getElementById('chest-wrap').style.display='none';
-      btn.style.display='none';
-
-      let bonusFr = 0, rarity = rollRarity();
-      if(special){ const r = rollSpecial(); rarity = r.rarity; bonusFr = r.frags; }
-      const lootStr=rollLoot(rarity);
-      const [name,link,type,actualRarity] = lootStr.split('|');
-      // Use actualRarity (handles fallback cascade correctly)
-      const finalRarity = actualRarity || rarity;
-
-      state.inventory[lootStr]=(state.inventory[lootStr]||0)+1;
-      state.chestsOpened=(state.chestsOpened||0)+1;
-      cst('open'); cst('open.' + finalRarity); if(special){ cst('spOpen'); cst('spOpen.' + finalRarity); if(bonusFr) cst('spFr', bonusFr); } cstMs('open');
-      let forged = 0;
-      if(bonusFr){ state.fragments=(state.fragments||0)+bonusFr; while(state.fragments>=FRAGS_PER_KEY){ state.fragments-=FRAGS_PER_KEY; state.keys++; forged++; } }
-      saveState();
-
-      playRevealSound(finalRarity);
-      buildCard(name,link,type,finalRarity);
-      if(special) document.getElementById('card-inner').insertAdjacentHTML('beforeend', '<div class="card-spc">' + (bonusFr ? 'Coffre de l\'Artefact · +' + bonusFr + ' fragment' + (bonusFr > 1 ? 's' : '') + ' de clé' + (forged ? ' → ' + forged + ' clé' + (forged > 1 ? 's' : '') + ' forgée' + (forged > 1 ? 's' : '') : '') : 'Coffre de l\'Artefact · l\'Artefact t\'a choisi') + '</div>');
-      updateTimer();
-
-      const ca=document.getElementById('card-area');
-      ca.style.display='block';
-      requestAnimationFrame(()=>requestAnimationFrame(()=>document.getElementById('card-flip').classList.add('flipped')));
-      isAnimating=false;
-    },130);
-  },1500);
+      chest.classList.remove('shake'); chest.style.animationDuration = ''; wrap.classList.remove('charge'); glow.style.animation = '';
+      wrap.style.display = 'none'; btn.style.display = 'none';
+      buildCard(L.name, L.link, L.type, L.rarity, L.chroma);
+      if(L.special) document.getElementById('card-inner').insertAdjacentHTML('beforeend', '<div class="card-spc">' + (L.bonusFr ? 'Coffre de l\'Artefact · +' + L.bonusFr + ' fragment' + (L.bonusFr > 1 ? 's' : '') + ' de clé' + (L.forged ? ' → ' + L.forged + ' clé' + (L.forged > 1 ? 's' : '') + ' forgée' + (L.forged > 1 ? 's' : '') : '') : 'Coffre de l\'Artefact') + '</div>');
+      majAgain(); updateTimer();
+      if(sonOG()) playRevealSound(L.rarity); else sonRevelation(L.rarity);
+      const carte = L.oid && typeof CarteObjet !== 'undefined' && typeof OBJETS !== 'undefined';
+      if (carte) { ouvrirCarteObjet(L.oid, { loot: L.rarity, onFermer: montrerResultat }); requestAnimationFrame(() => { flash.style.opacity = '0'; setTimeout(() => flash.classList.remove('fort'), 900); }); }
+      else { flash.style.opacity = '0'; flash.classList.remove('fort'); montrerResultat(); }
+      if (L.chroma) setTimeout(() => showToast('✦ Version CHROMATIQUE ! Une pièce rarissime pour ta collection.', 5000), 1400);
+    }, 160);
+  }, sonOG() ? 1500 : CHARGE_S * 1000);
+}
+// bloc de résultat (après la carte) : retourné, puis le bouton pour enchaîner
+function montrerResultat(){
+  const ca = document.getElementById('card-area'); if (ca.style.display === 'block') return;
+  ca.style.display = 'block'; ca.classList.add('apres');
+  requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('card-flip').classList.add('flipped')));
+  isAnimating = false; majAgain();
+  const ag = document.getElementById('again-btn'); if (ag) setTimeout(() => { try { ag.focus({ preventScroll: true }); } catch (e) {} }, 700);
+}
+function majAgain(){
+  const ag = document.getElementById('again-btn'); if (!ag) return; const plus = canOpen();
+  ag.classList.toggle('vide', !plus);
+  const t = ag.querySelector('.ag-t'); if (t) t.textContent = plus ? 'Ouvrir un autre coffre' : 'Retour au coffre';
 }
 
-function buildCard(name,link,type,rarity){
+// ---- Sons « enhanced » (Web Audio, synthèse) : même esprit que les sons d'origine, en beaucoup plus ample ----
+let _verb = null;
+function reverbe(ctx){   // salle de pierre : réponse impulsionnelle générée (bruit à décroissance), partagée
+  if (_verb && _verb.context === ctx) return _verb;
+  const n = ctx.sampleRate * 2.2 | 0, ir = ctx.createBuffer(2, n, ctx.sampleRate);
+  const k = Math.exp(-6.5 / n);   // v2.a3.72 perf : décroissance exponentielle en multiplication (plus de Math.pow par échantillon)
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let e = 1; for (let i = 0; i < n; i++, e *= k) d[i] = (Math.random() * 2 - 1) * e; }
+  const cv = ctx.createConvolver(); cv.buffer = ir; const g = ctx.createGain(); g.gain.value = .55; cv.connect(g); g.connect(ctx.destination); _verb = cv; return cv;
+}
+addEventListener('pointerdown', () => { if (!soundOn()) return; let c; try { c = getAudioCtx(); } catch (e) { return; } (window.requestIdleCallback || setTimeout)(() => { try { reverbe(c); } catch (e) {} }); }, { once: true, passive: true });   // contexte créé PENDANT le toucher (iOS), réverbération préparée au repos
+function sortie(ctx, g, sec){ g.connect(ctx.destination); if (sec) { const s = ctx.createGain(); s.gain.value = sec; g.connect(s); s.connect(reverbe(ctx)); } }
+function bruit(ctx, dur){ const b = ctx.createBuffer(1, Math.max(1, ctx.sampleRate * dur | 0), ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const s = ctx.createBufferSource(); s.buffer = b; return s; }
+function sonCharge(){
+  if(!soundOn()) return;
+  try{
+    const ctx = getAudioCtx(), t0 = ctx.currentTime, D = CHARGE_S;
+    // cliquetis du verrou qui s'accélère (l'ADN du son d'origine), plus brillant
+    let t = t0, iv = .2;
+    for (let i = 0; i < 16 && t < t0 + D - .05; i++) {
+      const o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+      f.type = 'bandpass'; f.frequency.value = 900 + i * 170; f.Q.value = 6;
+      o.type = 'square'; o.frequency.value = 110 + i * 26; o.connect(f); f.connect(g); sortie(ctx, g, .25);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.16, t + .006); g.gain.exponentialRampToValueAtTime(.001, t + .07);
+      o.start(t); o.stop(t + .08); t += iv; iv = Math.max(.045, iv * .82);
+    }
+    // grondement qui monte (dents de scie filtrées), souffle d'éther qui enfle
+    const dr = ctx.createOscillator(), dr2 = ctx.createOscillator(), lp = ctx.createBiquadFilter(), gd = ctx.createGain();
+    dr.type = dr2.type = 'sawtooth'; dr.frequency.setValueAtTime(42, t0); dr.frequency.exponentialRampToValueAtTime(96, t0 + D); dr2.frequency.setValueAtTime(42.6, t0); dr2.frequency.exponentialRampToValueAtTime(97.5, t0 + D);
+    lp.type = 'lowpass'; lp.frequency.setValueAtTime(140, t0); lp.frequency.exponentialRampToValueAtTime(1800, t0 + D);
+    dr.connect(lp); dr2.connect(lp); lp.connect(gd); sortie(ctx, gd, .3);
+    gd.gain.setValueAtTime(0, t0); gd.gain.linearRampToValueAtTime(.22, t0 + D * .9); gd.gain.linearRampToValueAtTime(0, t0 + D + .05);
+    dr.start(t0); dr2.start(t0); dr.stop(t0 + D + .1); dr2.stop(t0 + D + .1);
+    const nz = bruit(ctx, D), bp = ctx.createBiquadFilter(), gn = ctx.createGain();
+    bp.type = 'bandpass'; bp.Q.value = 1.4; bp.frequency.setValueAtTime(400, t0); bp.frequency.exponentialRampToValueAtTime(9500, t0 + D);
+    nz.connect(bp); bp.connect(gn); sortie(ctx, gn, .5); gn.gain.setValueAtTime(0, t0); gn.gain.linearRampToValueAtTime(.16, t0 + D * .95); gn.gain.linearRampToValueAtTime(0, t0 + D + .04); nz.start(t0);
+    // sifflement d'éther qui grimpe très haut sur la dernière seconde (le suspense)
+    [[1, .05], [1.5, .025]].forEach(([m, v]) => { const o = ctx.createOscillator(), g = ctx.createGain(), ts = t0 + D * .45; o.type = 'sine'; o.frequency.setValueAtTime(600 * m, ts); o.frequency.exponentialRampToValueAtTime(4200 * m, t0 + D);
+      o.connect(g); sortie(ctx, g, .6); g.gain.setValueAtTime(0, ts); g.gain.linearRampToValueAtTime(v, t0 + D - .05); g.gain.linearRampToValueAtTime(0, t0 + D + .03); o.start(ts); o.stop(t0 + D + .05); });
+  }catch(e){}
+}
+function sonImpact(rarity){
+  if(!soundOn()) return;
+  try{
+    const ctx = getAudioCtx(), t = ctx.currentTime, hi = rarity === 'L' || rarity === 'A';
+    // coup sourd saturé (sub) + second coup d'octave
+    const dist = ctx.createWaveShaper(), cu = new Float32Array(512); for (let i = 0; i < 512; i++) { const x = i * 2 / 512 - 1; cu[i] = Math.tanh(x * 3.2); } dist.curve = cu;
+    [[70, 1], [140, .45]].forEach(([f, v]) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(18, t + .7);
+      o.connect(dist); dist.connect(g); sortie(ctx, g, .6); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + .8); o.start(t); o.stop(t + .85); });
+    // éclat de verre / craquement
+    const n = bruit(ctx, .35), hp = ctx.createBiquadFilter(), gn = ctx.createGain(); hp.type = 'highpass'; hp.frequency.value = 1800; n.connect(hp); hp.connect(gn); sortie(ctx, gn, .9);
+    gn.gain.setValueAtTime(.5, t); gn.gain.exponentialRampToValueAtTime(.001, t + .3); n.start(t);
+    // nappe lumineuse (l'écran blanc) : accord tenu qui s'ouvre
+    const acc = hi ? [523, 659, 784, 1046, 1318] : [392, 494, 587, 784];
+    acc.forEach((f, i) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = f; o.detune.value = (i % 2 ? 6 : -6); o.connect(g); sortie(ctx, g, 1);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.045, t + .05); g.gain.exponentialRampToValueAtTime(.001, t + 1.6); o.start(t); o.stop(t + 1.7); });
+  }catch(e){}
+}
+function sonRevelation(rarity){
+  if(!soundOn()) return;
+  try{
+    const ctx = getAudioCtx(), t = ctx.currentTime + .08, hi = rarity === 'L' || rarity === 'A';
+    const G = { C: [261, 330, 392], PC: [261, 330, 392, 523], R: [293, 370, 440, 587], TR: [311, 415, 523, 622, 830], L: [329, 415, 523, 659, 830, 1046, 1319], A: [277, 370, 466, 587, 740, 932, 1175, 1480] };
+    const notes = G[rarity] || G.C, pas = hi ? .085 : .095;
+    // arpège en cloches (sinus + harmonique) doublé à l'octave grave
+    notes.forEach((f, i) => { const d = t + i * pas;
+      [[f, hi ? .16 : .12, 'sine'], [f * 2, .04, 'sine'], [f / 2, .05, 'triangle']].forEach(([fr, v, ty]) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = ty; o.frequency.value = fr; o.connect(g); sortie(ctx, g, .8);
+        g.gain.setValueAtTime(0, d); g.gain.linearRampToValueAtTime(v, d + .012); g.gain.exponentialRampToValueAtTime(.001, d + (hi ? 1.4 : .9)); o.start(d); o.stop(d + (hi ? 1.5 : 1)); }); });
+    // chœur (scies désaccordées filtrées) pour les grandes raretés
+    if (rarity === 'TR' || hi) {
+      const end = t + notes.length * pas, base = notes[0], acc = rarity === 'A' ? [base, base * 1.25, base * 1.5, base * 2] : [base, base * 1.26, base * 1.5];
+      acc.forEach(f => [-8, 8].forEach(dt => { const o = ctx.createOscillator(), lp = ctx.createBiquadFilter(), g = ctx.createGain(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = dt; lp.type = 'lowpass'; lp.frequency.value = 1400;
+        o.connect(lp); lp.connect(g); sortie(ctx, g, 1); g.gain.setValueAtTime(0, end - .1); g.gain.linearRampToValueAtTime(hi ? .03 : .02, end + .3); g.gain.exponentialRampToValueAtTime(.001, end + (hi ? 2.6 : 1.6)); o.start(end - .1); o.stop(end + 2.7); }));
+    }
+    // scintillement final (Légendaire, Artefact)
+    if (hi) for (let i = 0; i < 10; i++) { const d = t + notes.length * pas + i * .06, o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.value = 2200 + Math.random() * 2600; o.connect(g); sortie(ctx, g, .9);
+      g.gain.setValueAtTime(0, d); g.gain.linearRampToValueAtTime(.03, d + .005); g.gain.exponentialRampToValueAtTime(.001, d + .25); o.start(d); o.stop(d + .3); }
+  }catch(e){}
+}
+
+function buildCard(name,link,type,rarity,chroma){
   const card=document.getElementById('loot-card');
-  card.className=`loot-card r-${rarity}`;
+  card.className=`loot-card r-${rarity}` + (chroma ? ' chroma' : '');
   const isHigh=rarity==='L'||rarity==='A';
   if(isHigh) createParticles(card,rarity);
   else card.querySelectorAll('.particle').forEach(p=>p.remove());
@@ -882,7 +1030,12 @@ function buildCard(name,link,type,rarity){
   const icon=typeIcon(type);
   const nameClass=rarity==='A'?'artefact-glow':rarity==='L'?'legendary-glow':'';
 
-  const linkHTML = (link && link !== '#')
+  const oid = /^#obj-\d{4}c?$/.test(link || '') ? link.slice(1) : '';   // v2.a3.38 : objet du catalogue MCC → sa carte en modale
+  const linkHTML = oid
+    ? '<button type="button" class="card-link" onclick="ouvrirCarteObjet(\'' + oid + '\')">'
+      + '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>'
+      + 'Voir la carte</button>'
+    : (link && link !== '#')
     ? '<a class="card-link" href="' + link + '" target="_blank" rel="noopener">'
       + '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6M15 3h6v6M10 14L21 3"/></svg>'
       + 'Voir la fiche</a>'
@@ -895,12 +1048,13 @@ function buildCard(name,link,type,rarity){
     + '<div class="card-type" style="margin-top:2px">'
     + '<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" opacity=".5"><circle cx="12" cy="12" r="4"/></svg>' + type
     + '</div></div></div>'
+    + (chroma ? '<div class="lc-irisw" aria-hidden="true"><div class="lc-iris"></div></div><div class="card-chroma">✦ Chromatique ✦</div>' : '')
     + '<div class="card-name ' + nameClass + '" style="color:' + color + '">' + name + '</div>'
     + linkHTML;
 }
 
 function resetToChest(){
-  document.getElementById('card-area').style.display='none';
+  document.getElementById('card-area').style.display='none'; document.getElementById('card-area').classList.remove('apres');
   document.getElementById('card-flip').classList.remove('flipped');
   document.getElementById('chest-wrap').style.display='flex';
   const btn=document.getElementById('open-btn');
@@ -970,8 +1124,8 @@ function refreshSpecialChest(force) {
   if (isAnimating && !force) return;                            // pas de changement d'apparence pendant l'ouverture
   const n = specialPending(), sig = n > 0 ? 'on' : 'off'; if (!force && sig === _spcSig) return; _spcSig = sig;
   const cs = document.getElementById('chest-svg'), wrap = document.getElementById('chest-wrap'), R = document.documentElement, btn = document.getElementById('open-btn'); if (!cs) return;
-  if (n > 0) { if (cs._def == null) cs._def = cs.innerHTML; cs.innerHTML = chestArtefactSvg(); cs.dataset.sk = 'spc'; R.dataset.spc = '1'; if (wrap) wrap.classList.add('spc'); if (btn) { btn.disabled = isAnimating; const sp = btn.querySelector('span'); if (sp) sp.textContent = '⚔ OUVRIR LE COFFRE DE L\'ARTEFACT'; } }
-  else { delete R.dataset.spc; if (wrap) wrap.classList.remove('spc'); if (cs.dataset.sk === 'spc') { cs.innerHTML = cs._def; delete cs.dataset.sk; } if (btn) { const sp = btn.querySelector('span'); if (sp) sp.textContent = '⚔ OUVRIR LE COFFRE'; } if (typeof applyPerso === 'function') applyPerso(); }
+  if (n > 0) { if (cs._def == null) cs._def = cs.innerHTML; cs.innerHTML = chestArtefactSvg(); cs.dataset.sk = 'spc'; R.dataset.spc = '1'; if (wrap) wrap.classList.add('spc'); if (btn) { btn.disabled = isAnimating; const sp = btn.querySelector('span'); if (sp) sp.textContent = 'OUVRIR LE COFFRE DE L\'ARTEFACT'; } }
+  else { delete R.dataset.spc; if (wrap) wrap.classList.remove('spc'); if (cs.dataset.sk === 'spc') { cs.innerHTML = cs._def; delete cs.dataset.sk; } if (btn) { const sp = btn.querySelector('span'); if (sp) sp.textContent = 'OUVRIR LE COFFRE'; } if (typeof applyPerso === 'function') applyPerso(); }
 }
 // ★ FRAGMENTS RAPPORTÉS PAR UN RECYCLAGE selon la rareté (éditable ici). A (Artefact) = valeur provisoire, à décider plus tard.
 const RECYCLE_FRAGS = { C:1, PC:2, R:3, TR:4, L:5, A:5 };
@@ -979,6 +1133,7 @@ const recycleGain = lootKey => RECYCLE_FRAGS[lootKey.split('|')[3]] || 1;
 function recycleItem(lootKey, e){
   e.stopPropagation();
   if(_authPending){ showToast('⏳ Synchronisation avec ton compte…'); return; }
+  if(isChroma(lootKey)) return;                                  // CHROMATIQUE : jamais recyclé (gardé pour une future transmutation)
   if((state.inventory[lootKey]||0) < 2) return;                  // on ne recycle qu'un DOUBLON : le dernier exemplaire n'est jamais retiré (et la fusion cloud garde un plancher de 1)
   cst('rec'); cst('rec.' + lootKey.split('|')[3]);
   if(lootKey.split('|')[3]==='A'){                              // ARTEFACT (v2.a3.27) : coffre de l'Artefact + sa clé, ouvert en priorité
@@ -1012,7 +1167,7 @@ function renderInventory(){
       + '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>'
       + 'Mage :&nbsp;<strong>' + escapeLeaderboardHtml(state.pseudo) + '</strong>'
       + '</div>'
-      + '<button class="share-btn" style="padding:4px 10px; font-size:11px; margin:0;" onclick="toggleProfilePanel()">🎛️ Menu</button>'
+      + '<button class="menu-btn" onclick="toggleProfilePanel()" aria-label="Ouvrir le menu (profil, options, codes, patchnote)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><defs><linearGradient id="mnb-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset="1" stop-color="#c084fc"/></linearGradient></defs><rect x="3.5" y="3.5" width="7" height="7" rx="2" fill="none" stroke="url(#mnb-g)" stroke-width="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="2" fill="none" stroke="url(#mnb-g)" stroke-width="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="2" fill="none" stroke="url(#mnb-g)" stroke-width="1.6"/><path d="M17 13.2v7.6M13.2 17h7.6" stroke="url(#mnb-g)" stroke-width="1.6" stroke-linecap="round"/></svg><span>Menu</span></button>'
       + '</div>'
     : '';
   const search=document.getElementById('search-input').value.toLowerCase();
@@ -1020,22 +1175,23 @@ function renderInventory(){
 
   // Completion bar
   const totalUnique=loots.length;
-  const discovered=Object.keys(state.inventory).filter(k=>(state.inventory[k]||0)>0).length;
+  const discovered=uniquesDe(state.inventory), nChroma=chromaDe(state.inventory);
   const pct=totalUnique>0?Math.round(discovered/totalUnique*100):0;
-  document.getElementById('completion-text').textContent=`Collection : ${discovered} / ${totalUnique} objets uniques`;
+  document.getElementById('completion-text').innerHTML=`Collection : ${discovered} / ${totalUnique} objets uniques` + (nChroma ? ` <span class="chroma-count" title="Objets chromatiques (collection à part)">✦ ${nChroma} / ${totalUnique}</span>` : '');
   document.getElementById('completion-pct').textContent=pct+'%';
   document.getElementById('completion-fill').style.width=pct+'%';
 
   // Tabs
   const tabs=document.getElementById('sidebar-tabs');
-  const tabDefs=[['all','Tout'],['A','Artefact'],['L','Légendaire'],['TR','T. Rare'],['R','Rare'],['PC','P. Commun'],['C','Commun']];
+  const nDbl=entries.filter(([,c])=>c>1).length; if(activeTab==='dbl'&&!nDbl) activeTab='all';   // v2.a3.66 : filtre « Doublons » (doubles, triples et plus)
+  const tabDefs=[['all','Tout']].concat(nChroma ? [['chroma','✦ Chroma']] : []).concat(nDbl ? [['dbl','Doublons ×' + nDbl]] : []).concat([['A','Artefact'],['L','Légendaire'],['TR','T. Rare'],['R','Rare'],['PC','P. Commun'],['C','Commun']]);
   tabs.innerHTML=tabDefs.map(([k,l])=>`<button class="tab-btn ${activeTab===k?'active':''}" onclick="setTab('${k}')">${l}</button>`).join('');
 
   // Filter + sort
   const order={A:0,L:1,TR:2,R:3,PC:4,C:5};
   const filtered=entries
-    .filter(([k])=>{ const [n,,,r]=k.split('|'); return (activeTab==='all'||r===activeTab)&&(!search||n.toLowerCase().includes(search)); })
-    .sort(([a],[b])=>{ const ra=a.split('|')[3],rb=b.split('|')[3]; return (order[ra]??9)-(order[rb]??9); });
+    .filter(([k,c])=>{ const [n,,,r]=k.split('|'); return (activeTab==='all'||r===activeTab||(activeTab==='chroma'&&isChroma(k))||(activeTab==='dbl'&&c>1))&&(!search||n.toLowerCase().includes(search)); })
+    .sort(([a],[b])=>{ const ra=a.split('|')[3],rb=b.split('|')[3]; return (order[ra]??9)-(order[rb]??9) || (isChroma(b)-isChroma(a)); });
 
   const list=document.getElementById('inv-list');
   if(!filtered.length){
@@ -1043,28 +1199,55 @@ function renderInventory(){
   } else {
     // Store keys in a temp lookup so onclick can reference by index safely
     window._invKeys = filtered.map(([k])=>k);
-    list.innerHTML=filtered.map(([k,cnt],idx)=>{
-      const [n,lnk,,rar]=k.split('|');
-      const extraHTML = cnt > 1
+    list.innerHTML='<div class="inv-rb">' + filtered.map(([k,cnt],idx)=>{
+      const [n,lnk,,rar]=k.split('|'), ch=isChroma(k);
+      const extraHTML = ch ? (cnt > 1 ? '<span class="inv-count rc-' + rar + '">×' + cnt + '</span>' : '')
+        : cnt > 1
         ? '<span class="inv-count rc-' + rar + '">×' + cnt + '</span>'
           + (rar === 'A' ? '<button class="recycle-btn rb-a" onclick="recycleByIndex(' + idx + ',event)" title="Recycler un doublon : coffre de l\'Artefact + sa clé">♻ Coffre</button>' : '<button class="recycle-btn" onclick="recycleByIndex(' + idx + ',event)" title="Recycler un doublon : +' + recycleGain(k) + ' fragment(s)">♻ +' + recycleGain(k) + '</button>')
         : '';
-      return '<div class="inv-item" onclick="window.open(\'' + lnk.replace(/'/g,"\\'") + '\',\'_blank\')">'
+      const oid = objIdOf(k);                    // v2.a3.38 : clic → carte de l'objet en modale (plus de lien externe)
+      return '<div class="inv-item"' + (oid ? ' onclick="ouvrirCarteObjet(\'' + oid + '\')"' : '') + '>'
         + '<div class="inv-dot" style="background:' + (RARITY_DOTS[rar]||'#666') + '"></div>'
-        + '<span class="inv-name">' + n + '</span>'
+        + '<span class="inv-name' + (ch ? ' inv-chroma' : '') + '">' + (ch ? '✦ ' : '') + n + '</span>'
         + extraHTML
         + '</div>';
-    }).join('');
+    }).join('') + '</div>';
   }
+  brancherRebond(list);
 
   // Stats
   const stats={A:0,L:0,TR:0,R:0,PC:0,C:0};
-  Object.keys(state.inventory).filter(k=>state.inventory[k]>0).forEach(k=>{ const r=k.split('|')[3]; if(stats[r]!==undefined) stats[r]++; });
+  new Set(Object.keys(state.inventory).filter(k=>state.inventory[k]>0).map(baseKeyOf)).forEach(k=>{ const r=k.split('|')[3]; if(stats[r]!==undefined) stats[r]++; });
   document.getElementById('inv-stats').innerHTML=Object.entries(stats).map(([k,v])=>`
     <div class="stat-chip"><span class="stat-num rc-${k}">${v}</span><span class="stat-lbl">${k}</span></div>`).join('');
 }
 
 function setTab(t){ activeTab=t; renderInventory(); }
+// v2.a3.66 : effet « rebond » (rubber-banding) en bout de liste sur mobile. iPhone : rebond natif de Safari, rien à faire.
+// Android : on tire la liste (amorti), elle revient en ressort au lâcher. Seul .inv-rb bouge (transform : géré par le compositeur).
+function brancherRebond(el) {
+  if (!el || el._rb || !matchMedia('(pointer: coarse)').matches || /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return;
+  el._rb = 1; el.style.overscrollBehaviorY = 'contain';
+  let y0 = 0, d = 0, tire = false;
+  const inner = () => el.querySelector('.inv-rb'), poser = v => { const i = inner(); if (i) i.style.transform = v ? 'translate3d(0,' + v.toFixed(1) + 'px,0)' : ''; };
+  el.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; d = 0; tire = false; const i = inner(); if (i) i.style.transition = 'none'; }, { passive: true });
+  el.addEventListener('touchmove', e => {
+    const dy = e.touches[0].clientY - y0, haut = el.scrollTop <= 0, bas = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+    if ((haut && dy > 0) || (bas && dy < 0)) { tire = true; d = Math.sign(dy) * Math.min(90, Math.pow(Math.abs(dy), .82) * .55); poser(d); }
+    else if (tire) { tire = false; d = 0; poser(0); }
+  }, { passive: true });
+  const lacher = () => { if (!d) return; const i = inner(); if (i) { i.style.transition = 'transform .45s cubic-bezier(.2,1.4,.4,1)'; } d = 0; poser(0); };
+  el.addEventListener('touchend', lacher, { passive: true }); el.addEventListener('touchcancel', lacher, { passive: true });
+}
+
+// v2.a3.38 : carte d'un objet du catalogue MCC en modale (carte-objet.js, SVG chargés à la demande depuis data/svg/). Compteurs cst « ov » / « ov.<id> ».
+let _carteInit = false;
+function ouvrirCarteObjet(id, opt) {
+  if (typeof CarteObjet === 'undefined' || typeof OBJETS === 'undefined') return;
+  if (!_carteInit) { _carteInit = true; CarteObjet.init({ objets: OBJETS, meta: (typeof OBJETS_META !== 'undefined' ? OBJETS_META : null), base: 'data/svg/', onOuvrir: oid => { cst('ov'); cst('ov.' + oid); } }); }
+  CarteObjet.ouvrir(id, opt);
+}
 
 // v2.a3.33 : l'ancien mode Maître du Jeu (code secret, panneau, forcer Artefact, ajout d'objet) est SUPPRIMÉ partout (passoire à triche).
 document.querySelector('.inv-btn').addEventListener('click', function(e){
@@ -1184,22 +1367,46 @@ async function submitCustomPseudo(){
 
 
 // <!-- FOOTER TEXTES ET LOGIQUE JURIDIQUE -->
-const LEGAL_TEXTS = {
+const LEGAL_TEXTS = {   // v2.a3.66 : textes mis à jour (objets originaux, plus de contenu SRD ; RGPD ; CGU)
 mentions: {
         title: "Mentions Légales",
-        body: "<p>L'application <strong>Le Coffre des Arcanes</strong> (Arcane Vault) est un outil interactif de simulation et de mini-jeux, édité par <strong>Moulecake</strong>.<br><strong>Contact :</strong> killpubs@gmail.com</p><p><strong>Hébergement :</strong> Ce site est hébergé par GitHub, Inc. (88 Colin P Kelly Jr St, San Francisco, CA 94107, USA) via GitHub Pages, et utilise les services d'infrastructure de Google / Firebase pour l'authentification.</p><p><strong>Propriété et Licences :</strong> Ce travail inclut du contenu extrait du System Reference Document (SRD) par Wizards of the Coast LLC, disponible sur <a href=\"https://www.dndbeyond.com/srd\" target=\"_blank\" rel=\"noopener noreferrer\">dndbeyond.com/srd</a>, et licencié sous Creative Commons Attribution 4.0 International (CC-BY-4.0).<br>Dungeons &amp; Dragons, D&amp;D et leurs logos associés sont des marques déposées de Wizards of the Coast LLC. <strong>Le Coffre des Arcanes</strong> est un produit indépendant, non affilié, endossé ou sponsorisé par Wizards of the Coast.</p>"
+        body: "<p><strong>Le Coffre des Arcanes</strong> (Coffre, Voile &amp; Grimoire, Donjons) est une application de jeu gratuite, éditée à titre personnel et non commercial par <strong>Moulecake</strong> (Moulecake Corporation Company).<br><strong>Contact :</strong> killpubs@gmail.com</p>" +
+          "<p><strong>Hébergement :</strong> GitHub, Inc. (88 Colin P Kelly Jr St, San Francisco, CA 94107, USA) via GitHub Pages. Comptes, sauvegardes et notifications : Google LLC / Firebase (1600 Amphitheatre Parkway, Mountain View, CA 94043, USA).</p>" +
+          "<p><strong>Propriété intellectuelle :</strong> l'univers d'Ashnard, ses objets, sorts, créatures, textes, illustrations et sons sont des créations originales (« Ashnard - © MCC »). Toute reproduction sans autorisation est interdite.</p>" +
+          "<p><strong>Polices :</strong> Cinzel et Inter (SIL Open Font License).</p>"
+    },
+    cgu: {
+        title: "Conditions d'utilisation",
+        body: "<p><strong>1. Objet.</strong> Le Coffre des Arcanes est un jeu gratuit, sans achat ni publicité. Les objets, clés, PO, Insignes et autres ressources n'ont aucune valeur réelle et ne peuvent être ni vendus ni échangés contre de l'argent.</p>" +
+          "<p><strong>2. Compte.</strong> La connexion se fait avec un compte Google. Vous choisissez un pseudo public (classement, Registre, Arène) : il doit rester correct (pas d'insulte, de propos haineux ni d'usurpation). Un pseudo inapproprié peut être modifié ou un compte suspendu.</p>" +
+          "<p><strong>3. Jeu loyal.</strong> Toute triche (modification des données, scripts, exploitation d'un bug) peut entraîner la remise à zéro du classement ou la suspension du compte. Signalez plutôt les bugs à l'adresse de contact.</p>" +
+          "<p><strong>4. Évolution du jeu.</strong> Le jeu est en développement (versions de test « PTU » et alpha) : règles, équilibrage et contenus peuvent changer. L'éditeur s'efforce de ne jamais effacer la progression, sans pouvoir garantir l'absence de panne.</p>" +
+          "<p><strong>5. Responsabilité.</strong> Le service est fourni tel quel, sans garantie de disponibilité.</p>" +
+          "<p><strong>6. Fin.</strong> Vous pouvez supprimer votre compte à tout moment (Menu › Options). Ces conditions relèvent du droit français.</p>"
     },
     confidentialite: {
         title: "Confidentialité & Cookies",
-        body: "<p>Conformément au RGPD, nous veillons à la protection de vos données. L'application n'utilise <strong>aucun traceur publicitaire tiers</strong>.</p><p><strong>Données collectées :</strong> L'utilisation de Firebase Auth implique la gestion de votre identifiant de connexion. Votre progression et vos clés sont synchronisées via votre compte. Dans le Clicker, des statistiques de jeu (totaux d'Éther et de Sagesse gagnés, nombre de clics et de sorts lancés, temps de jeu, records et dates de progression) sont aussi enregistrées dans votre compte ; elles servent uniquement au jeu (équilibrage, défis, quêtes) et jamais à de la publicité. Si vous activez les notifications (Options), un jeton technique de votre appareil et les heures prévues de vos rappels (clés rechargées, clé du Clicker) sont enregistrés dans votre compte et utilisés uniquement pour vous envoyer ces notifications, via le service Google Firebase Cloud Messaging. Vous pouvez les désactiver à tout moment dans Options (le jeton est alors supprimé).</p><p><strong>Vos droits :</strong> Vous pouvez à tout moment effacer l'intégralité de vos données et réinitialiser votre profil directement depuis les paramètres de l'application.</p>"
+        body: "<p><strong>Responsable :</strong> Moulecake, killpubs@gmail.com. Aucune donnée n'est vendue, louée ni utilisée pour de la publicité.</p>" +
+          "<p><strong>Données reçues de Google</strong> (autorisations limitées à « email » et « profile ») : votre nom, votre adresse e-mail, votre photo de profil et un identifiant technique. Elles servent uniquement à vous connecter et à rattacher votre sauvegarde à votre compte. Aucun autre accès n'est demandé (ni contacts, ni Drive, ni agenda).</p>" +
+          "<p><strong>Données de jeu :</strong> pseudo, progression (clés, objets, ressources), statistiques de jeu (totaux gagnés, clics, sorts lancés, temps de jeu, records) pour l'équilibrage, les défis et les quêtes. Sont <strong>publics</strong> : votre pseudo, votre place au classement et la fiche de votre mage des Donjons (équipement, rang, apparence, résultats d'Arène).</p>" +
+          "<p><strong>Notifications</strong> (seulement si vous les activez dans Options) : un jeton technique de votre appareil et l'heure de vos rappels, envoyés via Firebase Cloud Messaging. Désactivables à tout moment (le jeton est alors supprimé).</p>" +
+          "<p><strong>Base légale et durée :</strong> exécution du service que vous demandez en vous connectant. Les données sont conservées tant que le compte existe ; si un compte reste inactif plus de 3 ans, il peut être supprimé.</p>" +
+          "<p><strong>Transferts hors UE :</strong> les données sont hébergées par Google (Firebase) et GitHub aux États-Unis, dans le cadre du Data Privacy Framework UE–États-Unis et des clauses contractuelles types de la Commission européenne.</p>" +
+          "<p><strong>Vos droits (RGPD) :</strong> accès, rectification, effacement, limitation, opposition et portabilité. Menu › Options › supprimer le compte efface aussitôt votre sauvegarde et votre place au classement ; pour toute autre demande (dont l'effacement de votre fiche publique des Donjons), écrivez à killpubs@gmail.com (réponse sous un mois). Vous pouvez aussi saisir la CNIL (cnil.fr).</p>" +
+          "<p><strong>Cookies et stockage techniques :</strong> session de connexion Firebase, sauvegarde locale du jeu, préférences (son, Mode optimisé, votre choix sur la mesure d'audience), cache hors ligne. Indispensables au jeu, ils sont exemptés de consentement.</p>" +
+          "<p><strong>Mesure d'audience (uniquement avec votre accord) :</strong> si vous cliquez « Accepter », Google Analytics (Google LLC, via Firebase) mesure les pages vues, la durée des visites, le type d'appareil, la langue et une région approximative, avec un identifiant aléatoire en cookie (_ga, 13 mois au plus). Finalité : savoir quelles parties du jeu sont utilisées pour les améliorer. Pas de publicité : signaux Google et personnalisation publicitaire désactivés ; Google n'enregistre pas l'adresse IP complète. Conservation des données détaillées : 14 mois au plus. Votre choix est redemandé après 13 mois (6 mois en cas de refus). Vous pouvez le changer à tout moment : « Gérer les cookies » en bas de page, ou Menu › Options. Sans accord, rien n'est chargé.</p>" +
+          "<p><strong>Newsletter :</strong> aucune. Vous ne recevrez jamais d'e-mail de prospection.</p>"
     },
     accessibilite: {
         title: "Accessibilité",
-        body: "<p>L'interface de l'application a été conçue selon les standards PWA 2026, avec un design sombre à fort contraste et une ergonomie fluide (panneau profil, navigation par onglets) pensée pour le confort sur mobile (Android et iOS) et PC.</p><p>Le système intègre des retours haptiques (Vibraphone API) et des animations optimisées pour une immersion maximale lors de l'ouverture des coffres et des sessions de clicker.</p>"
+        body: "<p><strong>État :</strong> non conforme (aucun audit RGAA n'a été réalisé), mais l'accessibilité est prise en compte à chaque version.</p>" +
+          "<p><strong>Ce qui est en place :</strong> thème sombre à fort contraste ; boutons nommés pour les lecteurs d'écran ; navigation au clavier et touche Échap dans les fenêtres ; respect du réglage « réduire les animations » du système ; <strong>Mode optimisé</strong> (icône lune, dans le Coffre, le Grimoire et les Donjons) qui coupe les effets décoratifs ; sons et vibrations désactivables ; Lexique intégré aux Donjons.</p>" +
+          "<p><strong>Limites connues :</strong> certains mini-jeux en temps limité (Observer à l'Arène, Ordre de la Fosse) demandent de la rapidité ; certaines scènes illustrées n'ont pas de description textuelle complète.</p>" +
+          "<p><strong>Signaler un problème :</strong> killpubs@gmail.com. Sans réponse satisfaisante, vous pouvez contacter le Défenseur des droits (defenseurdesdroits.fr).</p>"
     }
 };
 
-// Lien direct depuis le pied de page du clicker : ../?legal=mentions|confidentialite|accessibilite
+// Lien direct (pied de page du clicker et des Donjons, écran de consentement Google) : ./?legal=mentions|cgu|confidentialite|accessibilite
 document.addEventListener('DOMContentLoaded', () => { const t = new URLSearchParams(location.search).get('legal'); if (t && typeof LEGAL_TEXTS !== 'undefined' && LEGAL_TEXTS[t]) { history.replaceState(null, '', location.pathname); setTimeout(() => openLegalModal(t), 600); } });
 function openLegalModal(type) {
     const modal = document.getElementById('legal-modal');
@@ -1232,8 +1439,10 @@ if (typeof window.onAuthStateChanged === 'function') {
     const pseudoContainer = document.getElementById("pseudo-modal-container");
 
     if (user) {
+      try { CHANNEL.verifTesteur(user.uid); } catch (e) {}   // v2.a3.38 : PTU fermé sauf testeurs autorisés (channel.js)
       console.log("Joueur de l'Académie connecté :", user.email || user.uid);
       if (loginBtn) loginBtn.style.display = "none"; // Masquer le bouton de login car connecté
+      { const cs = document.getElementById("wl-consent"); if (cs) cs.style.display = "none"; }
       if (userDisplay) {
         userDisplay.innerText = user.email || user.displayName || "Mage Authentifié";
         userDisplay.style.display = "inline";
@@ -1261,8 +1470,8 @@ if (typeof window.onAuthStateChanged === 'function') {
     } else {
       console.log("Mode Invité / Non connecté");
       _authPending = false; document.documentElement.classList.remove('fast');   // pas connecté : on affiche l'écran d'accueil
-      if (loginBtn) loginBtn.style.display = "block";
-      if (loginBtn) loginBtn.innerText = "Se connecter avec Google";
+      if (loginBtn) loginBtn.style.display = "flex";
+      const cs = document.getElementById("wl-consent"); if (cs) cs.style.display = "";
       if (userDisplay) userDisplay.style.display = "none";
       if (pseudoContainer) pseudoContainer.style.display = "none";
       const welcome = document.getElementById('welcome-screen');
@@ -1365,6 +1574,8 @@ async function loadGameDataFromCloud(uid) {
     applyVersionUpdate();
     syncLeaderboardDoc();
     claimClickerFragments(res ? res.clickerEarned : 0);
+    claimDonjonsFragments(res ? res.donjonsEarned : 0);
+    claimDonjonsButin(res ? res.donjonsButin : null);
   } catch (e) {
     console.error("Erreur lors du chargement des données Cloud :", e);
   }
@@ -1427,7 +1638,7 @@ async function openLeaderboardModal() {
         const pState = data.state || {};
         const pseudo = pState.pseudo || data.pseudo || 'Mage Anonyme';
         const inventory = unpackInventory(pState.inventory);
-        const discovered = Object.keys(inventory).filter(k => inventory[k] > 0).length;
+        const discovered = uniquesDe(inventory);
         players.push({ pseudo, discovered });
       });
     }
@@ -1519,6 +1730,40 @@ function claimClickerFragments(cloudEarned) {
   if (k) { _pendingKeyFx += k; if (_booted) setTimeout(runPendingKeyFx, 400); }
 }
 
+// PONT DONJONS → COFFRE (D1, 2026-12-01) : la page Donjons cumule ses fragments gagnés dans players/{uid}.donjons.earned (+ copie locale
+// « coffre-donjons »). Le Coffre en crédite la différence avec state.donjonsClaimed (idempotent : rejouable sans double gain ; fusion = max).
+function claimDonjonsFragments(cloudEarned) {
+  let earned = cloudEarned || 0;
+  try { const c = JSON.parse(localStorage.getItem(CHANNEL.lsk('coffre-donjons')) || '{}'); if (c && c.uid && c.uid === (window.auth?.currentUser?.uid || '')) earned = Math.max(earned, (c.D && c.D.fr && c.D.fr.earned) || 0); } catch (e) {}
+  const d = earned - (state.donjonsClaimed || 0);
+  if (d <= 0) return;
+  state.donjonsClaimed = earned; cst('djFr', d);
+  state.fragments = (state.fragments || 0) + d;
+  let k = 0;
+  while (state.fragments >= FRAGS_PER_KEY) { state.fragments -= FRAGS_PER_KEY; state.keys++; k++; }
+  saveState(); updateTimer();
+  if (k) document.getElementById('open-btn').disabled = false;
+  showToast('⚔ Donjons : +' + d + ' fragment(s)' + (k ? ' → +' + k + ' clé(s) !' : ''), k ? 7000 : 5000);
+  if (k) { _pendingKeyFx += k; if (_booted) setTimeout(runPendingKeyFx, 400); }
+}
+
+// PONT DONJONS → COFFRE : OBJETS (Défis, 2026-12-01). La page Donjons liste les objets gagnés (relique de l'Antre…) dans
+// players/{uid}.donjons.butin = [{ k, id }] (k unique, id « obj-NNNN » ou « obj-NNNNc » chromatique). Le Coffre ajoute chaque objet UNE fois :
+// state.donjonsButin garde les k déjà récupérés (fusion = union). Rejouable sans double gain.
+function claimDonjonsButin(cloudButin) {
+  let liste = Array.isArray(cloudButin) ? cloudButin.slice() : [];
+  try { const c = JSON.parse(localStorage.getItem(CHANNEL.lsk('coffre-donjons')) || '{}'); if (c && c.uid && c.uid === (window.auth?.currentUser?.uid || '') && c.D && c.D.defis && Array.isArray(c.D.defis.butin)) liste = liste.concat(c.D.defis.butin); } catch (e) {}
+  const deja = new Set(state.donjonsButin || []), noms = [];
+  liste.forEach(b => {
+    if (!b || !b.k || deja.has(b.k)) return;
+    const line = LOOT_BY_ID[b.id]; if (!line) return;                       // objet inconnu de cette version : on réessaiera plus tard
+    deja.add(b.k); state.inventory[line] = (state.inventory[line] || 0) + 1; cst('djObj'); noms.push(line.split('|')[0] + (/c$/.test(b.id) ? ' ✦' : ''));
+  });
+  if (!noms.length) return;
+  state.donjonsButin = [...deja]; saveState();
+  showToast('⚔ Donjons : ' + noms.join(', ') + ' rejoint votre inventaire !', 7000);
+}
+
 // ============================================================
 // ARRIVÉE D'UNE CLÉ GAGNÉE AU CLICKER : la clé d'or (5 éclats collés, joyau rouge) apparaît, puis vole se loger dans l'icône de clé
 // ============================================================
@@ -1553,7 +1798,7 @@ function runPendingKeyFx(){
         const el = g ? k.cloneNode(true) : k; if (g) { el.style.opacity = ''; document.body.append(el); }
         const fly = el.animate([{ transform: 'translate(' + sx + 'px,' + sy + 'px) scale(1) rotate(0)', opacity: g ? .5 - g * .12 : 1 },
           { transform: 'translate(' + (sx + (cx - 27 - sx) * .35) + 'px,' + (sy - 50) + 'px) scale(.8) rotate(-14deg)', opacity: g ? .4 - g * .1 : 1, offset: .4 },
-          { transform: 'translate(' + (cx - 27) + 'px,' + (cy - H / 2) + 'px) scale(' + endS + ') rotate(0)', opacity: g ? 0 : 1 }], { duration: 850, delay: g * 70, easing: 'cubic-bezier(.55,0,.75,.35)', fill: 'forwards' });
+          { transform: 'translate(' + (cx - 27) + 'px,' + (cy - H / 2) + 'px) scale(' + endS + ') rotate(0)', opacity: g ? 0 : 1 }], { duration: 850, delay: g * 70, easing: 'cubic-bezier(.55,0,.75,.35)', fill: 'both' });
         fly.onfinish = () => { el.remove(); if (!g) {
           const ring = document.createElement('div'); ring.className = 'kfx-ring'; ring.style.transform = 'translate(' + cx + 'px,' + cy + 'px)'; document.body.append(ring);
           ring.animate([{ transform: 'translate(' + cx + 'px,' + cy + 'px) scale(.4)', opacity: 1 }, { transform: 'translate(' + cx + 'px,' + cy + 'px) scale(3)', opacity: 0 }], { duration: 700, easing: 'ease-out' }).onfinish = () => ring.remove();
@@ -1574,7 +1819,7 @@ function refreshProfileHero() {
     const n = document.getElementById('pf-name'), sub = document.getElementById('pf-sub'), bar = document.getElementById('pf-bar-fill');
     if (!n) return;
     const total = (typeof loots !== 'undefined' && loots.length) || 0;
-    const disc = Object.keys(state.inventory || {}).filter(k => (state.inventory[k] || 0) > 0).length;
+    const disc = uniquesDe(state.inventory);
     n.textContent = state.pseudo || 'Mage Anonyme';
     if (sub) sub.textContent = disc + (total ? ' / ' + total : '') + ' objets découverts';
     if (bar) bar.style.width = (total ? Math.round(disc / total * 100) : 0) + '%';
@@ -1731,6 +1976,8 @@ function renderPerso() {
     + sec('sigil', 'Sceau du profil', 'Le sceau de ton profil prend le glyphe et les couleurs de ton école.', un, 'Se débloque en choisissant cette école à l\'Académie', false)
     + sec('chest', 'Couleur &amp; halo du coffre', 'Le coffre et son halo aux couleurs de ton école ou évènementiels.', col, 'École : se débloque avec l\'examen du rang III', true)
     + sec('bg', 'Fond', 'La nuit s\'éclaire aux couleurs de ton école ou de l\'évènement.', col, 'École : se débloque avec l\'examen du rang III', true)
+    + '<section class="pz-sec"><h4>Son d\'ouverture</h4><p>Le son de l\'ouverture du coffre (réglage de cet appareil).</p><div class="pz-chips">'
+      + [[false, 'Nouveau', 'Charge, choc et révélation amplifiés'], [true, 'Originel', 'Le son des débuts du Coffre']].map(([og, nm, t]) => { const on = sonOG() === og; return '<button type="button" class="pz-chip' + (on ? ' on' : '') + '" style="--h:' + (og ? 35 : 265) + '" title="' + t + '" aria-pressed="' + on + '" onclick="setPref(\'sonOG\',' + og + ');renderPerso()"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + (og ? 'M5 9v6h4l5 4V5L9 9zM17 9.5a3.5 3.5 0 0 1 0 5' : 'M4 9v6h4l5 4V5L8 9zM16 8.5a5 5 0 0 1 0 7M18.6 6a8.5 8.5 0 0 1 0 12') + '"/></svg></i><span>' + nm + '</span></button>'; }).join('') + '</div></section>'
     + sec('skin', 'Skin coffre', 'Un coffre sculpté qui remplace le coffre de base.', sk, 'École : se débloque avec l\'examen du rang VI (prochaine mise à jour des sorts)', true);
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applyPerso); else applyPerso();
@@ -1943,7 +2190,7 @@ async function saveProfilePseudo() {
       const { db, doc, setDoc } = window.firebaseAuth;
       await setDoc(doc(db, CHANNEL.col("players"), user.uid), {
         pseudo: newPseudo,
-        discovered: Object.keys(state.inventory).filter(k => (state.inventory[k]||0)>0).length,
+        discovered: uniquesDe(state.inventory),
         updatedAt: new Date().toISOString()
       }, { merge: true });
     } catch (err) {

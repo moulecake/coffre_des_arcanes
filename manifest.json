@@ -1,5 +1,5 @@
 {
-  "_commentaire": "MANIFEST LIVE (officiel). Source : manifest_LIVE.json du dépôt de test. Icônes versionnées -v2.3 (changer le suffixe à la prochaine icône).",
+  "_commentaire": "MANIFEST LIVE (officiel) — copié sous le nom manifest.json dans le dépôt OFFICIEL au moment du push Live. Sans effet sur le site de test. Icônes versionnées -v2.3.",
   "name": "Coffre des Arcanes",
   "short_name": "Coffre des Arcanes",
   "description": "Application d'opening basé sur les jeux de rôle sur table - Simulation de tirages d'objets magiques",

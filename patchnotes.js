@@ -1,11 +1,50 @@
 // ============================================================
-// PATCHNOTES — à compléter à chaque nouvelle version (la plus récente EN PREMIER).
-// Format : { v: 'X.Y.Z', name: 'Titre', date: 'AAAA-MM-JJ', gift: 'texte du cadeau (facultatif)',
-//            sections: [ { t: 'Titre de section', items: ['**Mot clé** : texte', ...] } ] }
-// `**gras**` est pris en charge. Le patchnote de PATCHNOTES[0] s'affiche une fois à chaque joueur (après connexion), puis reste consultable via Menu › Patchnote.
-// Changer PATCHNOTES[0].v suffit à le réafficher à tout le monde (penser à aligner CURRENT_VERSION de script.js et CACHE_NAME de sw.js).
+// PATCHNOTE « LIVE » (brouillon v2.a3.73) — copié sous le nom patchnotes.js dans le dépôt officiel au push Live,
+// comme manifest_LIVE.json. Il remplace TOUTES les entrées du PTU (2.a3.38 → 2.a3.7x) par une seule entrée résumée.
+// Version Live : 2.4.0 (scripts/preparer-live.sh l'écrit aussi dans CURRENT_VERSION et CACHE_NAME de la copie Live).
+// Les entrées après la première sont celles du Live actuel (2.3.1 et avant), reprises telles quelles. Format compact : `h` = accroche d'une ligne, `items` = détails derrière « Lire plus ».
 // ============================================================
 const PATCHNOTES = [
+  {
+    v: '2.4.0', name: 'Les Donjons de l’Académie', date: '2026-12-15',
+    gift: 'Cadeau de mise à jour : 3 clés offertes !',
+    sections: [
+      { t: '🏰 Les Donjons ouvrent leurs portes', h: 'Un tout nouveau mode : votre mage part à l’aventure, affronte des boss et défie les autres joueurs.', items: [
+        '**Expéditions** : explorez les chapitres, lancez les dés et faites vos choix, équipé des objets gagnés dans le Coffre.',
+        '**La Fosse** : un boss différent chaque jour.',
+        '**L’Antre** : un Fléau commun à toute l’Académie chaque semaine ; s’il tombe, tout le monde est récompensé (clés, fragments, Légendaire).',
+        '**L’Arène** : duels contre les mages des autres joueurs, en 3 manches. Gagnez des Insignes, gravez votre équipement et visez la meilleure ligue de la saison.',
+        '**Registre** : recrutez le mage d’un autre joueur comme compagnon.',
+        '**Guides** : Maîtresse Évelyne et Maître Brannoc vous font visiter.',
+        '**Calendrier** : exceptionnellement, le chapitre 1 dure jusqu’au mercredi 23 décembre, pour que chacun ait le temps de se lancer. Ensuite, un nouveau chapitre chaque mercredi à 5 h (heure de Paris).'
+      ] },
+      { t: '🗝️ Une ouverture épique', h: 'La vraie carte de votre objet jaillit du coffre, avec de nouveaux sons.', items: [
+        '**Les Objets d’Ashnard** : chaque objet a désormais sa carte illustrée (« Voir la carte »).',
+        '**Son originel** : à retrouver dans Personnalisation › Son d’ouverture.',
+        '**Inventaire** : filtre « Doublons », défilement plus doux, cartes qui s’inclinent avec le téléphone.',
+        '**Accueil** : nouvelles icônes, bouton Menu plus visible.'
+      ] },
+      { t: '📖 L’Académie s’agrandit', h: 'Seconde école de magie, paliers à acheter, et la synchronisation téléphone / PC enfin fiable.', items: [
+        '**Visite guidée du Grimoire** : l’Archimage Blanchefleur vous fait le tour du Voile, du Grimoire et de l’Académie (à revoir avec le bouton « ? »).',
+        '**Les bâtiments deviennent des auxiliaires** : Lutin Scribe, Pylône, Bougie… portent enfin un nom qui leur ressemble.',
+        '**Paliers à acheter** : sous chaque auxiliaire, 8 paliers (10 à 300). Atteint, un palier se met à pulser : achetez-le pour multiplier tout ce que produit cet auxiliaire (×2, puis ×1,5 après 100 ; les effets se cumulent). Les paliers 10 à 100 déjà atteints vous sont offerts.',
+        '**Seconde école** : après l’examen IV, choisissez-en une seconde (bonus à moitié, apparences débloquées). Toutes les écoles sont consultables.',
+        '**Synchronisation** : clés, Éther, Sagesse et micro-fragments ne se dédoublent plus et ne se perdent plus entre vos appareils.',
+        '**Emplacements de sorts** : le 6e emplacement se débloque bien.',
+        '**Diplôme** : il ne se déroule plus deux fois.'
+      ] },
+      { t: '⚡ Plus fluide partout', h: 'Moins de saccades, surtout sur téléphone.', items: [
+        '**Ciel étoilé**, **ouverture du coffre** et **Donjons** allégés, en particulier l’onglet Défis.',
+        '**Mode optimisé** (la lune) : disponible aussi dans les Donjons.',
+        '**Mises à jour** : le jeu se met à jour plus sûrement, sans vieille version coincée.'
+      ] },
+      { t: '🛡️ Sécurité et vie privée', h: 'Failles corrigées, et mesure d’audience uniquement avec votre accord.', items: [
+        '**Sécurité** : les fiches des autres joueurs sont vérifiées avant affichage ; la triche au classement de l’Arène est bloquée.',
+        '**Mesure d’audience** : anonyme, sans publicité, et seulement si vous l’acceptez (« Gérer les cookies » en bas de page).',
+        '**Textes légaux** : nouvelles Conditions d’utilisation et politique de confidentialité.'
+      ] }
+    ]
+  },
   {
     v: '2.3.1', fold: true, name: 'Correctif : réductions de prix visibles', date: '2026-11-28',
     gift: 'Cadeau de mise à jour : 3 clés offertes !',
