@@ -1016,12 +1016,26 @@
   });
   addEventListener('resize', () => { if ($('tuto').classList.contains('on') && etapes[iEtape]) placer(etapes[iEtape].sel); });
   let tutoRaf = 0; addEventListener('scroll', () => { if (tutoRaf || !$('tuto').classList.contains('on') || !etapes[iEtape]) return; tutoRaf = requestAnimationFrame(() => { tutoRaf = 0; if (etapes[iEtape]) placer(etapes[iEtape].sel, true); }); }, { passive: true });
+  // v2.a3.78 : pendant une visite, SEUL l'élément demandé répond (un « Attaquer » au lieu de « Fuyez ! » faisait dérailler l'essai guidé et bloquait les visites)
+  function cibleTuto(t) {
+    if (attente === 'texte') return !!t.closest('#dialogue') && !t.closest('button');
+    if (attente === 'choix') return !!t.closest(etapes[iEtape].sel);
+    if (attente === 'a-style') return !!t.closest('[data-a-style]');
+    if (attente) return !!t.closest('[data-act="' + attente + '"]');
+    return !!t.closest('#dialogue') && !t.closest('button');   // entre deux bulles : on peut seulement afficher le texte d'un coup
+  }
+  document.addEventListener('click', e => {
+    const essai = enTuto && partie, visite = attente && $('tuto').classList.contains('on');
+    if ((!essai && !visite) || !e.target.closest || !e.target.closest('.ecran, #nav, #b-aide, #b-mj') || cibleTuto(e.target)) return;
+    e.preventDefault(); e.stopPropagation();
+    if (attente) toastCmd('Visite en cours : touchez l’élément encadré.');
+  }, true);
   function tutoEvent(ev) {
     if (attente && etapes.length && attente === ev) { attente = null; setTimeout(avancer, ev === 'texte' ? 50 : 250); }
     if (!enTuto || !partie) return;
     if (enTuto.phase === 1 && ev === 'attaquer' && partie.combat && partie.combat.tour === 1) setTimeout(() => suivreEtapes([{ sel: '.actions', txt: 'Raté… et il vous a touché. Encore une fois !', attendre: 'attaquer' }], () => {}), 400);
     if (enTuto.phase === 1 && ev === 'attaquer' && partie.combat && partie.combat.tour === 2) { M.FORCE.length = 0; M.FORCE.push(17); setTimeout(() => suivreEtapes([{ sel: '.hud', txt: 'Vos PV fondent. Quand ça tourne mal, la <b>fuite</b> sauve la peau (mais pas le butin). Fuir est aussi un JdS : un d20 + votre bonus contre un DD de 12.' }, { sel: '.actions button:nth-child(3)', txt: 'Fuyez !', attendre: 'fuir' }], () => {}), 400); }
-    if (enTuto.phase === 1 && ev === 'fuir') setTimeout(alterationDuTemps, 900);
+    if (enTuto.phase === 1 && (ev === 'fuir' || partie.fin)) { setTimeout(alterationDuTemps, 900); return; }
     if (enTuto.phase === 2 && ev === 'attaquer' && !partie.fin) setTimeout(() => suivreEtapes([{ sel: '.actions', txt: 'Il chancelle. Encore un coup !', attendre: 'attaquer' }], () => {}), 400);
     if (enTuto.phase === 2 && ev === 'attaquer' && partie.fin) setTimeout(() => suivreEtapes([
       { sel: '#dialogue', txt: 'Un <b>20 naturel</b> : réussite critique, dégâts doublés ! (Un <b>1 naturel</b>, lui, est un échec critique.) Le crabe est vaincu : sa page du Livre des Monstres s’ouvre.' },
@@ -1029,7 +1043,7 @@
       { sel: null, txt: 'L’essai est fini : l’Académie reprend son équipement. À vous de composer le vôtre avec votre collection. Bonne chasse !' }], finTuto), 900);
   }
   function lancerTuto() {
-    partie = null; aller('expedition');
+    enTuto = null; tutoA = false; attente = null; M.FORCE.length = 0; partie = null; aller('expedition');
     suivreEtapes([
       { ecran: 'expedition', sel: '#nav', txt: 'Bienvenue aux <b>Donjons</b> ! Ces cinq onglets sont vos outils : l’expédition, votre Mage, le comptoir, le Livre des Monstres et les Défis.' },
       { sel: '.portes', txt: 'Trois portes : l’<b>Entraînement</b> (une illusion de l’Académie, sans conséquence, 3 essais par jour), le <b>Quotidien</b> (une aventure différente chaque jour) et l’<b>Île Maudite</b>, sans fin.' },
@@ -1079,7 +1093,8 @@
   // VISITE DE L'ARÈNE (Maître Brannoc) : 1re visite de la porte Arène, ou depuis Lexique › Tutoriel. Rien n'est joué ni payé.
   let tutoA = false;
   function lancerTutoArene() {
-    tutoA = true; defisSel = 'arene'; aller('defis');
+    if (enTuto) { enTuto = null; partie = null; M.FORCE.length = 0; }
+    attente = null; tutoA = true; defisSel = 'arene'; aller('defis');
     const sansStyle = !AE().style, B = BRANNOC;
     suivreEtapes([
       { ecran: 'defis', sel: null, txt: '« Ici s’arrête ma Tour. Les Joutes ont leur propre maître : je vous laisse entre les mains de <b>Maître Brannoc</b>. Ne le laissez pas vous impressionner… trop. »' },
@@ -1097,7 +1112,7 @@
       { ecran: 'defis', sel: null, qui: B, txt: '« À chaque fin de saison, ta ligue te vaut un trophée et un sceau sur ton Livret. Le reste, tu l’apprendras sur le sable. Va, et fais honneur à l’Académie ! »' }
     ], () => { tutoA = false; S.tutoArene = true; sauver(); defisSel = 'arene'; aller('defis'); });
   }
-  function finTuto() { enTuto = null; partie = null; M.FORCE.length = 0; S.tutoFait = true; sauver(); $('tuto').classList.remove('on'); aller('expedition'); }
+  function finTuto() { enTuto = null; attente = null; etapes = []; partie = null; M.FORCE.length = 0; S.tutoFait = true; sauver(); $('tuto').classList.remove('on'); aller('expedition'); }
 
   // =====================================================================
   // DÉMARRAGE : connexion (session Google partagée avec le Coffre), puis vraies données du joueur
@@ -1603,7 +1618,7 @@
   function paneArene() {
     if (fosse && fosse.arene) return combatArene();
     verifierSaison(); chargerArene();
-    if (!S.tutoArene && !tutoA && !enTuto && S.tutoFait) setTimeout(() => { if (!S.tutoArene && !tutoA && !fosse && ecran === 'defis' && defisSel === 'arene') lancerTutoArene(); }, 450);
+    if (!S.tutoArene && !tutoA && !enTuto) setTimeout(() => { if (!S.tutoArene && !tutoA && !enTuto && !fosse && !$('tuto').classList.contains('on') && ecran === 'defis' && defisSel === 'arene') lancerTutoArene(); }, 450);
     const A = AE(), now = Date.now(), jour = DJ.jourCle(now), J = AR.journee(A, jour), p = pArene(), t = trancheMoi(), T0 = AR.TRANCHES[t], S0 = AR.semaine(A, DF.semaineCle(now));
     let h = '<article class="pane defi-pane arene-p"><div class="antre-hero ciel-arene">' + G.decor('arene', '#c9b8f5') + '<div class="hero-voile"></div>'
       + '<div class="hero-haut"><span class="badge-boss vio">Joutes de l’Académie</span><span class="hero-jour">' + (AR.DUELS_JOUR - J.n) + ' duel' + (AR.DUELS_JOUR - J.n > 1 ? 's' : '') + ' aujourd’hui</span></div>'
@@ -2059,7 +2074,7 @@
         if (!r.ok) { charge = false; synchro(false); horsLigne('Compte de test à créer', 'Ouvrez d’abord le Coffre de la version de test pour créer votre compte de test, puis revenez.'); return; }
         lireExt(r); garderExt(u.uid); const dejaAffiche = charge; charge = true; synchro(false); envoyerAntre(); setTimeout(chargerRegistre, 400); setTimeout(lireResetPTU, 600); majBoutonMJ();
         if (!dejaAffiche || !partie) aller(ecran); else majTete();   // en pleine sortie : on ne redessine pas la scène, seulement l'en-tête
-        if (!S.tutoFait && !enTuto && !partie) setTimeout(lancerTuto, 500);
+        if (!S.tutoFait && !enTuto && !partie && !tutoA) setTimeout(() => { if (!S.tutoFait && !enTuto && !partie && !tutoA) lancerTuto(); }, 500);
       } catch (e) { console.warn('[donjons] chargement', e); synchro(false); if (charge) return; horsLigne('Connexion impossible', 'Vérifiez votre connexion internet, puis rechargez la page.'); }
     });
   }
