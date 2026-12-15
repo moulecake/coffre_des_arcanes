@@ -2,7 +2,7 @@
 // le Cache Storage est PARTAGÉ par toute l'origine, chaque version ne doit donc jamais supprimer le cache de l'autre.
 const IS_PTU = !(self.location.hostname === 'moulecake.github.io' && /^[/]coffre_des_arcanes[/]/.test(self.location.pathname));
 const CACHE_PREFIX = IS_PTU ? 'ptu-arcane-vault-cache-' : 'arcane-vault-cache-';
-const CACHE_NAME = CACHE_PREFIX + 'v2.4.0';
+const CACHE_NAME = CACHE_PREFIX + 'v2.4.0b';
 // Chemin de base DÉDUIT de l'emplacement du Service Worker (scope) : aucun préfixe de dépôt écrit en dur
 // → fonctionne à l'identique sur /coffre_des_arcanes/ (officiel) et /coffre_des_arcanes_dev/ (test) sans rien changer.
 const BASE = self.registration.scope;                     // ex. https://moulecake.github.io/coffre_des_arcanes/
@@ -77,9 +77,15 @@ self.addEventListener('install', event => {
 
 self.addEventListener('activate', event => {
   event.waitUntil(
-    caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME).map(k => caches.delete(k)))
-    ).then(() => self.clients.claim())
+    caches.keys().then(keys => {
+      // Passage depuis une 2.0 à 2.3 : leur service servait la page depuis le cache ; elle se retrouvait avec les scripts neufs (page cassée).
+      // Les pages ouvertes sont donc rechargées UNE fois. Ne pas attendre navigate() : il attend lui-même la fin de l'activation.
+      const ancien = keys.some(k => k.startsWith(CACHE_PREFIX + 'v2.') && /-v2[.][0-3][.]/.test(k));
+      return Promise.all(keys.filter(k => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME).map(k => caches.delete(k)))
+        .then(() => self.clients.claim())
+        .then(() => ancien ? self.clients.matchAll({ type: 'window' }) : [])
+        .then(list => { list.forEach(c => { c.navigate(c.url).catch(() => {}); }); });
+    })
   );
 });
 
