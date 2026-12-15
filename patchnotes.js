@@ -40,7 +40,8 @@ const PATCHNOTES = [
       ] },
       { t: '🛡️ Sécurité et vie privée', h: 'Failles corrigées, et mesure d’audience uniquement avec votre accord.', items: [
         '**Sécurité** : les fiches des autres joueurs sont vérifiées avant affichage ; la triche au classement de l’Arène est bloquée.',
-        '**Mesure d’audience** : anonyme, sans publicité, et seulement si vous l’acceptez (« Gérer les cookies » en bas de page).',
+        '**Mesure d’audience** : anonyme, sans publicité, et seulement si vous l’acceptez (« Gérer mes choix » en bas de page).',
+        '**Vos choix** : une seule fenêtre pour la mesure d’audience et, à part, l’accord pour que l’Académie cite votre pseudo dans ses annonces (Menu › Options).',
         '**Textes légaux** : nouvelles Conditions d’utilisation et politique de confidentialité.'
       ] }
     ]

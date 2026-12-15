@@ -34,7 +34,8 @@ function openOptionsModal(){
   const p=getPrefs(); document.getElementById('opt-sound').checked=p.sound!==false; document.getElementById('opt-vibe').checked=p.vibe!==false;
   document.getElementById('opt-push').checked=p.push!==false && ('Notification' in window) && Notification.permission==='granted';
   const op=document.getElementById('opt-perf'); if(op) op.checked=!!(window.Ciel&&Ciel.lite());
-  const om=document.getElementById('opt-mesure'); if(om) om.checked=!!(window.Mesure&&Mesure.etat()===1);   // v2.a3.67   // v2.a3.39 : Mode optimisé (ciel.js)
+  const om=document.getElementById('opt-mesure'); if(om) om.checked=!!(window.Mesure&&Mesure.etat()===1);   // v2.a3.67
+  const oa=document.getElementById('opt-annonces'); if(oa) oa.checked=!!(window.Mesure&&Mesure.annonces&&Mesure.annonces()===1);   // fenêtre « Vos choix »   // v2.a3.39 : Mode optimisé (ciel.js)
   document.getElementById('options-modal').style.display='flex';
 }
 function closeOptionsModal(){ document.getElementById('options-modal').style.display='none'; }
@@ -490,6 +491,25 @@ async function syncPushSchedule(force) {
   const sig = String(keysAt ? Math.round(keysAt / 6e4) : 0); if (!force && sig === _pushSig) return; _pushSig = sig;
   try { await window.setDoc(window.doc(window.db, 'push', u.uid), { keysAt, updatedAt: new Date().toISOString() }, { merge: true }); } catch (e) { _pushSig = ''; }
 }
+
+// ---- Fenêtre « Vos choix » : accord « pseudo dans les annonces » recopié dans players/{uid}.prefs (champ À PART : jamais state) ----
+// Lu par l'outil d'administration (Tour de garde) pour savoir quels pseudos l'Académie peut citer. Même appareil : choix local ; autre appareil : repris du cloud.
+let _annSig = '';
+async function syncAnnonces() {
+  const u = window.auth?.currentUser; if (!u || !window.db || !window.setDoc || !window.Mesure || !Mesure.annonces) return;
+  try {
+    const ref = window.doc(window.db, CHANNEL.col('players'), u.uid), loc = Mesure.annonces();
+    if (loc === null) {                                                   // pas de choix sur cet appareil : on reprend celui du cloud s'il existe
+      const snap = window.getDoc ? await window.getDoc(ref) : null, p = snap && snap.exists() ? (snap.data().prefs || {}) : {};
+      if (typeof p.annonces === 'boolean') { Mesure.choisirAnnonces(p.annonces, true); _annSig = u.uid + ':' + p.annonces; }
+      return;
+    }
+    const sig = u.uid + ':' + (loc === 1); if (sig === _annSig) return;
+    await window.setDoc(ref, { prefs: { annonces: loc === 1, t: new Date().toISOString() } }, { merge: true });
+    _annSig = sig;
+  } catch (e) { console.warn('[choix] annonces', e && (e.code || e.message)); }
+}
+document.addEventListener('annonces', () => { syncAnnonces(); const oa = document.getElementById('opt-annonces'); if (oa && window.Mesure) oa.checked = Mesure.annonces() === 1; });
 
 let _lbSig = '';
 async function syncLeaderboardDoc() {
@@ -1394,7 +1414,8 @@ mentions: {
           "<p><strong>Transferts hors UE :</strong> les données sont hébergées par Google (Firebase) et GitHub aux États-Unis, dans le cadre du Data Privacy Framework UE–États-Unis et des clauses contractuelles types de la Commission européenne.</p>" +
           "<p><strong>Vos droits (RGPD) :</strong> accès, rectification, effacement, limitation, opposition et portabilité. Menu › Options › supprimer le compte efface aussitôt votre sauvegarde et votre place au classement ; pour toute autre demande (dont l'effacement de votre fiche publique des Donjons), écrivez à killpubs@gmail.com (réponse sous un mois). Vous pouvez aussi saisir la CNIL (cnil.fr).</p>" +
           "<p><strong>Cookies et stockage techniques :</strong> session de connexion Firebase, sauvegarde locale du jeu, préférences (son, Mode optimisé, votre choix sur la mesure d'audience), cache hors ligne. Indispensables au jeu, ils sont exemptés de consentement.</p>" +
-          "<p><strong>Mesure d'audience (uniquement avec votre accord) :</strong> si vous cliquez « Accepter », Google Analytics (Google LLC, via Firebase) mesure les pages vues, la durée des visites, le type d'appareil, la langue et une région approximative, avec un identifiant aléatoire en cookie (_ga, 13 mois au plus). Finalité : savoir quelles parties du jeu sont utilisées pour les améliorer. Pas de publicité : signaux Google et personnalisation publicitaire désactivés ; Google n'enregistre pas l'adresse IP complète. Conservation des données détaillées : 14 mois au plus. Votre choix est redemandé après 13 mois (6 mois en cas de refus). Vous pouvez le changer à tout moment : « Gérer les cookies » en bas de page, ou Menu › Options. Sans accord, rien n'est chargé.</p>" +
+          "<p><strong>Mesure d'audience (uniquement avec votre accord) :</strong> si vous cliquez « Accepter », Google Analytics (Google LLC, via Firebase) mesure les pages vues, la durée des visites, le type d'appareil, la langue et une région approximative, avec un identifiant aléatoire en cookie (_ga, 13 mois au plus). Finalité : savoir quelles parties du jeu sont utilisées pour les améliorer. Pas de publicité : signaux Google et personnalisation publicitaire désactivés ; Google n'enregistre pas l'adresse IP complète. Conservation des données détaillées : 14 mois au plus. Votre choix est redemandé après 13 mois (6 mois en cas de refus). Vous pouvez le changer à tout moment : « Gérer mes choix » en bas de page, ou Menu › Options. Sans accord, rien n'est chargé.</p>" +
+          "<p><strong>Votre pseudo dans les annonces (uniquement avec votre accord) :</strong> si vous l'acceptez dans « Vos choix », l'Académie peut citer votre pseudo de joueur (jamais votre e-mail ni votre compte Google) dans ses publications sur Discord, Ko-fi ou les réseaux : records, palmarès, remerciements. Votre choix est enregistré avec votre progression pour être respecté sur tous vos appareils. Vous pouvez le retirer à tout moment : Menu › Options, ou « Gérer mes choix » en bas de page.</p>" +
           "<p><strong>Newsletter :</strong> aucune. Vous ne recevrez jamais d'e-mail de prospection.</p>"
     },
     accessibilite: {
@@ -1440,6 +1461,7 @@ if (typeof window.onAuthStateChanged === 'function') {
 
     if (user) {
       try { CHANNEL.verifTesteur(user.uid); } catch (e) {}   // v2.a3.38 : PTU fermé sauf testeurs autorisés (channel.js)
+      setTimeout(syncAnnonces, 2500);   // fenêtre « Vos choix » : accord « pseudo dans les annonces »
       console.log("Joueur de l'Académie connecté :", user.email || user.uid);
       if (loginBtn) loginBtn.style.display = "none"; // Masquer le bouton de login car connecté
       { const cs = document.getElementById("wl-consent"); if (cs) cs.style.display = "none"; }
