@@ -15,7 +15,9 @@
   const H = 3600e3, J = 24 * H;
   const DEMOTIVE_MS = 24 * H, DEMOTIVE = 0.85, ECART_NOTES = 0.25, NOTES_POUR_EFFACER = 3, PO_ENGAGEMENT = 15, PO_JOUR_MAX = 60;
   const jourCle = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
-  const signature = (eq, besace) => Object.keys(eq || {}).sort().map(k => k + ':' + eq[k]).concat((besace || []).slice().sort()).join(',');
+  // empreinte COURTE (14 caractères) : les règles Firestore refusent toute signature de plus de 64 caractères (un mage bien équipé en faisait 150 → inscription refusée)
+  const signature = (eq, besace) => { const t = Object.keys(eq || {}).sort().map(k => k + ':' + eq[k]).concat((besace || []).slice().sort()).join(',');
+    let a = 2166136261, b = 5381; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 16777619) >>> 0; b = (Math.imul(b, 33) ^ c) >>> 0; } return a.toString(36) + b.toString(36); };
 
   // ---- statut d'une fiche ----
   const inscrit = (fp, sem) => !!fp && fp.sem === sem;
