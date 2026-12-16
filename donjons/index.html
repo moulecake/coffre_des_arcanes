@@ -73,6 +73,20 @@ nav.pastilles{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-to
 .pastille i{width:16px;height:16px;display:inline-block}
 .pastille:hover{color:var(--tx);border-color:rgba(168,85,247,.4);background:rgba(168,85,247,.1)}
 .pastille.on{color:var(--tx);border-color:rgba(232,176,74,.55);background:linear-gradient(180deg,rgba(232,176,74,.14),var(--glass));box-shadow:0 0 18px -6px rgba(232,176,74,.5)}
+/* EN SORTIE : sections fermées (cadenas), Mage en consultation */
+.pastille{position:relative}
+.pastille.ferme{color:#64748b;border-style:dashed;border-color:rgba(148,163,184,.2);background:rgba(10,14,26,.35);cursor:not-allowed;box-shadow:none}
+.pastille.ferme i{opacity:.3;filter:grayscale(1)}
+.pastille.ferme::after{content:"";position:absolute;top:5px;right:5px;width:12px;height:12px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e8b04a' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M8 11V8a4 4 0 0 1 8 0v3'/%3E%3Crect x='5' y='11' width='14' height='10' rx='2.5' fill='%23e8b04a' fill-opacity='.18'/%3E%3Ccircle cx='12' cy='16' r='1.2' fill='%23e8b04a'/%3E%3C/svg%3E") center/contain no-repeat;opacity:.85}
+.pastille.retour::before{content:"";position:absolute;inset:-1px;border-radius:inherit;border:1px solid rgba(251,191,36,.8);box-shadow:0 0 14px -2px rgba(251,191,36,.6);animation:navRetour 1.8s ease-in-out infinite;pointer-events:none}
+@keyframes navRetour{0%,100%{opacity:.25}50%{opacity:1}}
+.consult-ban{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;padding:12px 14px;border-radius:14px;border:1px solid rgba(232,176,74,.4);background:linear-gradient(120deg,rgba(232,176,74,.12),rgba(14,18,34,.75))}
+.consult-ban>svg{width:26px;height:26px;color:var(--or);flex:none}
+.consult-ban p{flex:1 1 200px;margin:0;font-size:12.5px;line-height:1.45;color:var(--dim)} .consult-ban p b{display:block;color:var(--or2);font-size:13.5px}
+#e-mage.consult #sets-pane,#e-mage.consult .aide-lk{display:none}
+#e-mage.consult [data-act]{opacity:.55;cursor:not-allowed}
+@media(prefers-reduced-motion:reduce){.pastille.retour::before{animation:none;opacity:.9}}
+html.perf-lite .pastille.retour::before{animation:none;opacity:.9}
 @media(max-width:480px){.pastille{flex-direction:column;gap:3px;padding:7px 2px;font-size:9.5px;letter-spacing:.04em}.pastille i{width:18px;height:18px}}
 
 /* ---------- Écrans et panneaux ---------- */
