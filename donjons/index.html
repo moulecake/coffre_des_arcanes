@@ -674,6 +674,10 @@ html.perf-lite .fosse-cr.agit,html.perf-lite .fosse-cr.touche,html.perf-lite .ca
 .btns-scene{position:absolute;right:8px;top:48px;z-index:3;display:flex;gap:6px} .btns-scene .carnet{position:static}
 .arene-vn .btns-scene{flex-direction:column;align-items:flex-end}
 .vit-f{position:absolute;top:-14px;right:12px;min-height:27px;padding:3px 12px;border-radius:99px;font:700 11px Inter;color:var(--or2);background:#10131f;border:1px solid rgba(232,176,74,.5)} .vit-f::after{content:"";position:absolute;inset:-9px -4px} .vit-f:hover{border-color:var(--or)}
+.vit-f{z-index:1;white-space:nowrap} .vit-f i{font-style:normal}
+.dialogue:has(.vit-f) .plaque,.dialogue-f .plaque{max-width:calc(100% - 136px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.suite .btn.auto{position:relative;overflow:hidden} .suite .btn.auto::after{content:"";position:absolute;left:0;bottom:0;width:100%;height:2px;background:linear-gradient(90deg,#d39a32,#fde68a);transform-origin:left;animation:suiteAuto var(--auto,2s) linear both} @keyframes suiteAuto{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@media(max-width:480px){.vit-f i{display:none}.dialogue:has(.vit-f) .plaque,.dialogue-f .plaque{max-width:calc(100% - 112px);font-size:10px;letter-spacing:0;padding:4px 8px}}
 .dialogue-f{cursor:pointer} .dialogue-f .texte{white-space:pre-line} .suite-f{margin-top:6px;text-align:right;font:700 10px Inter;letter-spacing:.12em;text-transform:uppercase;color:var(--or2);animation:lum 1.6s ease-in-out infinite}
 .f-act.centre{align-items:center;text-align:center}
 .flottant{font-size:26px;animation-duration:1.8s} .carte-f .flottant{font-size:20px;top:-6px} @keyframes flotte{0%{opacity:0;transform:translate(-50%,8px) scale(.8)}15%{opacity:1;transform:translate(-50%,0) scale(1.15)}30%{transform:translate(-50%,-4px) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-30px)}}

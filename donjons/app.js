@@ -424,6 +424,10 @@
   // =====================================================================
   // PARTIE — scène « visual novel »
   // =====================================================================
+  // rythme du récit (expédition, Fosse, Arène) : réglage gardé sur l'appareil
+  const VITESSES = ['manuel', 'x1', 'x2', 'x5'], FACT = { manuel: 1, x1: 1, x2: 2, x5: 5 }, LIB_V = { manuel: '⏸ Manuel', x1: '<i>▶ </i>Auto ×1', x2: '<i>▶▶ </i>Auto ×2', x5: '<i>▶▶▶ </i>Auto ×5' };
+  const lireVit = cle => { try { const v = localStorage.getItem(CHANNEL.lsk(cle)); return VITESSES.includes(v) ? v : 'manuel'; } catch (e) { return 'manuel'; } };
+  const vitSuivante = (v, cle) => { const n = VITESSES[(VITESSES.indexOf(v) + 1) % VITESSES.length]; try { localStorage.setItem(CHANNEL.lsk(cle), n); } catch (e) {} return n; };
   const albinosEnAttente = [];
   function crochets() {
     const b = cid => S.best[cid] = S.best[cid] || { r: 0, v: 0, a: 0 };
@@ -479,9 +483,22 @@
       + '<div class="droite">' + (p.d.infini ? 'Étage ' + p.etage() + ' · ' + p.po + ' PO' : (p.d.mode === 'tuto' ? 'Essai guidé' : (p.d.mode === 'entrainement' ? 'Illusion · ' : '') + 'Salle ' + Math.min(p.i + 1, p.d.salles.length) + ' / ' + p.d.salles.length)) + '<div class="points">' + points + '</div></div></div>';
     if (combat) h += creatureHtml(p.combat.ens[0], s);
     h += '<button class="carnet mus' + (Musique.voulue() && S.son ? '' : ' off') + '" data-act="musique" aria-label="Couper ou remettre la musique">♫</button><button class="carnet" data-act="carnet">Carnet</button></div>';
-    h += '<div class="dialogue" id="dialogue">' + dialogue(s) + '</div></div>';
+    h += '<div class="dialogue" id="dialogue">' + (p.d.mode === 'tuto' || (p.fin && !ui.resultat) ? '' : BTN_VIT(vitE())) + dialogue(s) + '</div></div>';
     $('partie').innerHTML = h; majNav();
-    ecrireTexte(); MusiqueExp.suivre();
+    ecrireTexte(); MusiqueExp.suivre(); programmerSuite();
+  }
+  // ----- VITESSE DU RÉCIT (Manuel, Auto ×1 / ×2 / ×5), comme dans la Fosse mais avec son propre réglage -----
+  // Le joueur fait toujours ses choix lui-même : Auto accélère l'écriture et passe seul les écrans de résultat ; ×5 coupe aussi l'animation du dé.
+  let vitesseE = lireVit('expedition-vitesse'), suiteAuto = 0;
+  const vitE = () => partie && partie.d.mode === 'tuto' ? 'manuel' : vitesseE;
+  function programmerSuite() {
+    clearTimeout(suiteAuto); const b = document.querySelector('#dialogue [data-act="suite"]'), v = vitE(); if (!b) return;
+    b.classList.remove('auto'); if (v === 'manuel' || !ui.resultat) return;
+    const p = partie, u = ui, ms = (1400 + 26 * document.querySelector('#dialogue .texte').textContent.length + 26 * document.querySelector('#dialogue .resultat').textContent.length) / FACT[v];
+    b.style.setProperty('--auto', Math.round(ms) + 'ms'); void b.offsetWidth; b.classList.add('auto');
+    const pause = () => document.hidden || ecran !== 'expedition' || $('modale').classList.contains('on') || $('albinos').classList.contains('on');   // Carnet, Mage, Bestiaire… : le récit attend
+    const suivre = () => { if (partie !== p || ui !== u) return; if (pause()) { suiteAuto = setTimeout(suivre, 500); return; } jouer({ dataset: { act: 'suite' } }); };
+    suiteAuto = setTimeout(suivre, ms);
   }
   // Loriot d'Or : chants restants
   const chantHtml = p => { const s = p.f.soins.find(x => x.type === 'chant'), n = s ? p.charges[s.id] || 0 : 0; return n ? '<span class="chant" title="Loriot d’Or : encore ' + n + ' chants">' + ICO_LORIOT + n + '</span>' : ''; };
@@ -578,8 +595,8 @@
   function ecrireTexte() {
     const el = document.querySelector('#dialogue .texte'); if (!el) return; cancelAnimationFrame(anim);
     if (el.dataset.plein || !el.dataset.t) { ui.texteFini = true; montrerChoix(); return; }
-    const t = el.dataset.t; if (REDUIT || ui.texteFini) { el.textContent = t; ui.texteFini = true; montrerChoix(); return; }
-    let pos = 0, t0 = performance.now(), dernier = -1; ui.vitesse = 75;
+    const t = el.dataset.t; if (REDUIT || ui.texteFini || vitE() === 'x5') { el.textContent = t; ui.texteFini = true; montrerChoix(); return; }
+    let pos = 0, t0 = performance.now(), dernier = -1; ui.vitesse = 75 * FACT[vitE()];
     const pas = now => { pos += (now - t0) / 1000 * ui.vitesse; t0 = now; const i = Math.min(t.length, Math.floor(pos)); if (i !== dernier) { dernier = i; el.innerHTML = esc(t.slice(0, i)) + (i < t.length ? '<span class="curseur"></span>' : ''); } if (i < t.length) anim = requestAnimationFrame(pas); else { ui.texteFini = true; montrerChoix(); } };
     anim = requestAnimationFrame(pas);
   }
@@ -625,6 +642,7 @@
   }
   $('partie').addEventListener('click', e => {
     if (!partie) return;
+    const bv = e.target.closest('[data-f-vitesse]'); if (bv) { vitesseE = vitSuivante(vitesseE, 'expedition-vitesse'); bv.innerHTML = LIB_V[vitesseE]; ui.vitesse = 75 * FACT[vitesseE]; if (vitesseE === 'x5') finirTexte(true); programmerSuite(); return; }
     if (e.target.closest('#dialogue') && !e.target.closest('button') && finirTexte()) return;
     if (e.target.closest('button')) finirTexte(true);
     const b = e.target.closest('button'); if (!b || b.disabled) return;
@@ -671,7 +689,7 @@
     prendreLignes(); DjCloud.modifie(); garderPartie(fin);
     const anims = p.anim.slice(); if (act === 'soin') Son.reussite();
     const appliquer = () => { ui = fin; sauver(); rPartie(); animerSoins(anims); tutoEvent(act); };
-    if (de) lancerDe(de, appliquer); else appliquer();
+    if (de && vitE() !== 'x5') lancerDe(de, appliquer); else { if (de) (de.crit === 'ok' ? Son.critique : de.crit === 'ko' ? Son.fumble : de.ok ? Son.reussite : Son.echec)(); appliquer(); }
   }
 
   // ----- révélation ALBINOS -----
@@ -1509,8 +1527,7 @@
   // ---- RYTHME « visual novel » : les évènements du moteur sont regroupés en BULLES (une par tour de personnage) ; le texte s'écrit ;
   // 1er toucher = tout le texte d'un coup ; 2e toucher = bulle suivante. Mode Manuel ou Auto ×1 / ×2 / ×5 (bouton qui cycle, mémorisé).
   // Le joueur joue toujours ses tours lui-même : seul le défilement accélère. En ×5, les animations lourdes sont coupées.
-  const VITESSES = ['manuel', 'x1', 'x2', 'x5'], FACT = { manuel: 1, x1: 1, x2: 2, x5: 5 }, LIB_V = { manuel: '⏸ Manuel', x1: '▶ Auto ×1', x2: '▶▶ Auto ×2', x5: '▶▶▶ Auto ×5' };
-  let vitesseF = (() => { try { const v = localStorage.getItem(CHANNEL.lsk('fosse-vitesse')); return VITESSES.includes(v) ? v : 'manuel'; } catch (e) { return 'manuel'; } })();
+  let vitesseF = lireVit('fosse-vitesse');
   // ----- COMBAT EN COURS (Fosse ou Arène) gardé sur l'appareil, comme l'expédition : { uid, id, n, arene, jour, f (fosse sans le moteur), c (photo du moteur) } -----
   // Écrit à CHAQUE bulle, avant de la montrer : le moteur a déjà tout tiré, recharger ne rejoue donc aucun jet et n'évite aucune défaite.
   // Gardé jusqu'à « Sortir » (les notes aux compagnons restent possibles) ; verse = gains déjà versés, jamais deux fois.
@@ -1722,7 +1739,7 @@
   function rageF(C, cs) { const s = C.f.soins.find(x => x.type === 'frappe'); if (!s) return ''; const n = C.charges[s.id] || 0; return '<button class="f-act rage large centre' + (cs && cs.a.type === 'rage' ? ' conseil' : '') + '" data-fa="rage"' + (n ? '' : ' disabled') + '><b>Frappe de Rage · ' + n + '</b><small>' + (n ? 'si elle touche : +' + s.de + ' dégâts, et autant de PV pour vous' : 'épuisée pour ce combat') + '</small></button>'; }
   // mêmes boutons que l'Expédition, posés sur la scène (♫, Carnet) ; la vitesse est sur le bord de la bulle
   const BTNS_SCENE = () => '<div class="btns-scene"><button class="carnet mus' + (Musique.voulue() && S.son ? '' : ' off') + '" data-f-mus aria-label="Couper ou remettre la musique">♫</button><button class="carnet" data-f-carnet>Carnet</button></div>';
-  const BTN_VIT = () => '<button class="vit-f" data-f-vitesse aria-label="Vitesse du récit">' + LIB_V[vitesseF] + '</button>';
+  const BTN_VIT = v => '<button class="vit-f" data-f-vitesse aria-label="Vitesse du récit">' + LIB_V[v || vitesseF] + '</button>';
   // Carnet du combat : tout ce qui a DÉJÀ été raconté (le moteur a de l'avance sur la scène : la suite n'est jamais montrée)
   function carnetCombat() {
     const C = fosse.c, E = fosse.etape, av = fosse.file.filter(e => e.txt).length + (E && !(E.fini && E.page >= E.pages.length - 1) ? E.lignes.length : 0);
@@ -1732,8 +1749,8 @@
   function clicCombat(e) {
     const C = fosse && fosse.c; if (!C) return false;
     if (fosse.reprise) { fosse.reprise = false; if (!C.fin) { Musique.piste(fosse.arene ? 'arene' : 'fosse'); Musique.tempo(fosse.arene ? C.manche : C.boss.phase); Musique.jouer(); } }   // reprise : la musique repart au 1er toucher (règle des navigateurs)
-    if (e.target.closest('[data-f-vitesse]')) { vitesseF = VITESSES[(VITESSES.indexOf(vitesseF) + 1) % VITESSES.length]; try { localStorage.setItem(CHANNEL.lsk('fosse-vitesse'), vitesseF); } catch (er) {}
-      const bt = e.target.closest('[data-f-vitesse]'); bt.textContent = LIB_V[vitesseF]; document.querySelector('.fosse.combat').classList.toggle('rapide', vitesseF === 'x5');
+    if (e.target.closest('[data-f-vitesse]')) { vitesseF = vitSuivante(vitesseF, 'fosse-vitesse');
+      const bt = e.target.closest('[data-f-vitesse]'); bt.innerHTML = LIB_V[vitesseF]; document.querySelector('.fosse.combat').classList.toggle('rapide', vitesseF === 'x5');
       if (fosse.etape && fosse.etape.fini) { clearTimeout(fosse.tAuto); finTexte(); } return true; }
     if (e.target.closest('[data-f-mus]')) { if (!S.son) { S.son = true; sauver(); majTete(); Musique.voulue() ? Musique.jouer() : Musique.basculer(); } else Musique.basculer(); e.target.closest('[data-f-mus]').classList.toggle('off', !Musique.voulue()); return true; }
     if (e.target.closest('[data-f-carnet]')) { carnetCombat(); return true; }
