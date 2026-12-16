@@ -27,7 +27,11 @@ try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (
 // et `seen` (instant jusqu'où les gains sont comptés) n'est pas avancé : sinon un appareil rouvert recomptait la période déjà jouée ailleurs
 // (micro-fragments → clés en double) puis, « plus avancé », écrasait l'Éther et la Sagesse de l'autre appareil.
 let AWAY_PENDING = true, awayCbs = [];
-const save = () => { if (AWAY_PENDING) return; Stats.flush(); S.seen = Date.now(); localStorage.setItem(KEY, JSON.stringify(S)); };
+// v2.a3.80 : REPÈRE = ressources à la dernière synchro de cet appareil (Prog.fusionRes) ; écrit AVEC la sauvegarde, et lié par S.bts (deux onglets ne mélangent pas leurs repères)
+if (!S.pas) S.pas = { e: 0, s: 0, m: 0 };
+const BKEY = KEY + "-base"; let REP = null; try { REP = JSON.parse(localStorage.getItem(BKEY) || "null"); if (REP && REP.ts !== S.bts) REP = null; } catch (e) {}
+const poserRepere = (X, ts) => { REP = Prog.repere(X, ts); S.bts = ts; };
+const save = () => { if (AWAY_PENDING) return; Stats.flush(); S.seen = Date.now(); localStorage.setItem(KEY, JSON.stringify(S)); try { if (REP) localStorage.setItem(BKEY, JSON.stringify(REP)); else localStorage.removeItem(BKEY); } catch (e) {} };
 const whenAway = f => { if (AWAY_PENDING) awayCbs.push(f); else f(); };
 // v2.a3.6 : MIGRATION de l'apprentissage des sorts (S.spV < 2 → seul S.sp est remis à zéro ; bâtiments, Éther, Sagesse, fragments, stats intacts). Avant tout accès cloud.
 const SP_MIGRATED = Prog.migrate(S);
@@ -41,7 +45,7 @@ function seasonCheck(rzFloor) {
   if ((S.season || 0) >= CK_SEASON) return false;
   if (CHANNEL.ptu && !SEASON_ON_PTU) { S.season = CK_SEASON; return false; }
   const keep = { fr: S.fr, uid: S.uid, rz: Math.max(S.rz || 0, rzFloor || 0) + 1, spV: Math.max(S.spV || Prog.SPV, Prog.SPV) + 1, season: CK_SEASON };
-  Object.keys(S).forEach(k => delete S[k]); Object.assign(S, { eth: 0, sg: 0, b: {}, seen: Date.now(), g: { n: 0, t: "norm", need: 0, got: 0 } }, keep);
+  Object.keys(S).forEach(k => delete S[k]); Object.assign(S, { eth: 0, sg: 0, b: {}, seen: Date.now(), g: { n: 0, t: "norm", need: 0, got: 0 }, pas: { e: 0, s: 0, m: 0 } }, keep);
   Prog.migrate(S); S.sp = Prog.emptySp(); S.pend = []; S.pdone = []; window.SEASON_RESET = 1; return true;
 }
 const sameSeason = (a, b) => ((a && a.season) || 0) === ((b && b.season) || 0);   // les statistiques d'une saison précédente ne sont jamais refusionnées
@@ -71,7 +75,7 @@ function getFr() {                                     // état normalisé + rem
 function microAdd(m) {                                 // renvoie le nombre de fragments entiers gagnés
   const f = getFr(); if (!(m > 0)) return 0;
   if (f.pday >= FR_PCAP) { f.micro = 0; return 0; }
-  f.micro += m; let n = 0;
+  f.micro += m; S.pas.m += m; let n = 0;
   while (f.micro >= 100 && f.pday < FR_PCAP) { f.micro -= 100; f.earned++; f.pday++; n++; }
   if (f.pday >= FR_PCAP) f.micro = 0;
   return n;
@@ -188,8 +192,8 @@ async function pushSchedule(force) {
 //    remplacer un cloud plus avancé (autre appareil) : on recharge alors le cloud au lieu de l'écraser.
 //  • v2.a3.6 : `progScore(X, Y)` ne compte les sorts appris / examens que si X et Y ont la même version d'apprentissage `spV` (logique pure : clicker/progress.js).
 const progScore = (X, Y) => Prog.score(X, Y);
-let cloudT = 0, cloudReady = false, cloudUid = "", spReload = 0, syncTs = 0;
-const DEV = (() => { const k = CHANNEL.lsk("ck-dev"); try { let d = localStorage.getItem(k); if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem(k, d); } return d; } catch (e) { return "t" + Math.random().toString(36).slice(2, 8); } })();
+let relireT = 0, cloudT = 0, cloudReady = false, cloudUid = "", spReload = 0, syncTs = 0;
+const DEV = (() => { const k = CHANNEL.lsk("ck-dev"); try { let d = localStorage.getItem(k); if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem(k, d); } return d; } catch (e) { return "t" + Math.random().toString(36).slice(2, 8); } })() + "." + Math.random().toString(36).slice(2, 6);   // appareil + onglet : deux onglets fusionnent comme deux appareils
 // v2.a3.66 : choix de l'état de référence entre CET appareil et le cloud. Une copie déjà synchronisée de ce compte : la plus RÉCEMMENT jouée gagne
 // (Éther, Sagesse, pages… avancent sur chaque appareil : comparer des « scores » faisait gagner la vieille copie qui avait lu plus de pages),
 // sauf si l'autre copie a plus de bâtiments (un achat n'est jamais perdu). Remise à zéro volontaire (rz) : toujours prioritaire.
@@ -219,7 +223,7 @@ async function resume(dt, prev) {
 async function cloudSave(force) {
   pushSchedule(force);
   const u = window.auth && window.auth.currentUser, n = Date.now(); if (!u || !cloudReady || cloudUid !== u.uid || (!force && n - cloudT < 3e4)) return; cloudT = n;
-  const ref = window.doc(window.db, CHANNEL.col("players"), u.uid), body = () => (Stats.flush(), { clicker: { json: JSON.stringify(S), earned: (S.fr && S.fr.earned) || 0, ts: n, dev: DEV } });
+  const ref = window.doc(window.db, CHANNEL.col("players"), u.uid), body = () => (Stats.flush(), { clicker: { json: JSON.stringify(S), earned: (S.fr && S.fr.earned) || 0, ts: n, dev: DEV } }); let envoye = null;
   try {
     if (!window.runTransaction) return void await window.setDoc(ref, body(), { merge: true });
     await window.runTransaction(window.db, async tx => {
@@ -229,9 +233,10 @@ async function cloudSave(force) {
       if (R && (R.rz || 0) > (S.rz || 0)) throw new Error("STALE");                       // remise à zéro plus récente ailleurs : on la récupère
       if (R && Object.values(R.b || {}).reduce((a, v) => a + (v || 0), 0) > Object.values(S.b || {}).reduce((a, v) => a + (v || 0), 0) && (R.seen || 0) > (S.seen || 0)) throw new Error("STALE");   // plus de bâtiments ET plus récent : on ne l'écrase pas
       if (C && C.dev && C.dev !== DEV && (C.ts || 0) > syncTs) throw new Error("STALE");     // v2.a3.66 : un AUTRE appareil a écrit depuis notre dernière lecture → on relit au lieu d'écraser
-      tx.set(ref, body(), { merge: true });
+      S.envs = ((R && R.envs) || []).slice(-7).concat(n); if (REP) REP.env = (REP.env || []).slice(-2).concat({ n, b: Prog.repere(S, n) }); save();   // envoi noté AVEC l'état envoyé : si la réponse se perd, on saura que c'était nous
+      const bd = body(); envoye = Prog.repere(S, n); tx.set(ref, bd, { merge: true });
     });
-    syncTs = n;
+    syncTs = n; REP = envoye; S.bts = n; save();
     if (spReload) { spReload = 0; Spells.init(); }
   } catch (e) {
     if (e && e.message === "STALE") { cloudReady = false; cloudLoad(u); }                // autre appareil plus avancé → on le récupère
@@ -245,7 +250,7 @@ let stT = 0;
 function statT(dt) { stT += dt; if (stT < 1) return; const k = Math.floor(stT); stT -= k; if (document.visibilityState !== "visible") return; Stats.add("vis", k); const q = (S.sp && S.sp.eq) || {}; ["V", "G"].forEach(p => (q[p] || []).forEach(id => { if (id) Stats.addIn("eqT", id, k); })); }
 async function resetAllProgress() {
   Stats.flush(); const keep = { fr: S.fr, lock: S.lock || 0, uid: S.uid, introSeen: S.introSeen, rz: (S.rz || 0) + 1, spV: (S.spV || Prog.SPV) + 1 }, st = Stats.pick(S);
-  Object.keys(S).forEach(k => delete S[k]); Object.assign(S, { eth: 0, sg: 0, b: {}, seen: Date.now(), g: { n: 0, t: "norm", need: 0, got: 0 } }, keep);   // g : le tick tourne encore jusqu'au rechargement
+  Object.keys(S).forEach(k => delete S[k]); Object.assign(S, { eth: 0, sg: 0, b: {}, seen: Date.now(), g: { n: 0, t: "norm", need: 0, got: 0 }, pas: { e: 0, s: 0, m: 0 } }, keep);   // g : le tick tourne encore jusqu'au rechargement
   Stats.mergeFrom(S, st); Stats.add("rz", 1); Prog.migrate(S); S.sp = Prog.emptySp(); S.pend = []; S.pdone = [];
   save(); try { await cloudSave(true); } catch (e) {}
   location.reload();
@@ -257,18 +262,23 @@ async function cloudLoad(u) {
     if (st) { CK = { fr: st.fragments || 0, claimed: st.clickerClaimed || 0, pseudo: st.pseudo || "" }; lastT = lastE = -1; }   // pseudo : nom du candidat sur le diplôme   // lecture seule : segments de la clé
     if (CHANNEL.ptu && !st) { toast("PTU : choisis d'abord ton compte PTU depuis le Coffre"); finishAway(); return; }   // le compte PTU est créé par le Coffre (copie du live ou départ à zéro) ; le clicker n'écrit rien avant
     let R = null; if (c && c.json) { try { R = JSON.parse(c.json); } catch (e) {} }
-    const foreign = !!(S.uid && S.uid !== u.uid), base = decideBase(S, R, foreign);
+    const foreign = !!(S.uid && S.uid !== u.uid), enJeu = !AWAY_PENDING && !!cloudUid && Spells.active();
+    const L = foreign ? null : JSON.parse(JSON.stringify(S)), arrive = REP && R ? (REP.env || []).filter(e => (R.envs || []).includes(e.n)).pop() : null, B = arrive ? arrive.b : REP, f3 = !foreign && Prog.fusionnable(B, L, R);
+    const base = f3 && enJeu ? "local" : decideBase(S, R, foreign), silence = !AWAY_PENDING;   // en pleine partie, l'équipement de cet appareil est gardé ; les ressources sont additionnées plus bas
     Stats.flush(); const keepSt = foreign ? null : Stats.pick(S), L0 = foreign ? { spV: Prog.SPV, sp: Prog.emptySp(), pend: [], pdone: [], lock: 0 } : { spV: S.spV, sp: S.sp, pend: S.pend, pdone: S.pdone, lock: S.lock, season: S.season };   // stats et apprentissage locaux à réappliquer si l'état cloud remplace S
     if (base === "cloud") {                                                              // le cloud est plus avancé (ou égal et plus récent)
       const fr = mergeFr(foreign ? {} : S.fr || {}, R.fr || {});
-      Object.keys(S).forEach(k => delete S[k]); Object.assign(S, R); S.fr = fr; if (keepSt && sameSeason(S, L0)) Stats.mergeFrom(S, keepSt); Prog.migrate(S); Prog.fixSp(S, L0, R); seasonCheck(R.rz || 0); Spells.init(); toast("☁ Progression synchronisée");
+      Object.keys(S).forEach(k => delete S[k]); Object.assign(S, R); S.fr = fr; if (keepSt && sameSeason(S, L0)) Stats.mergeFrom(S, keepSt); Prog.migrate(S); Prog.fixSp(S, L0, R); seasonCheck(R.rz || 0); Spells.init(); if (!silence) toast("☁ Progression synchronisée");
     } else if (base === "reset") {                                                       // compte sans sauvegarde, état local d'un AUTRE compte : on repart à zéro
       Object.keys(S).forEach(k => delete S[k]); Object.assign(S, { eth: 0, sg: 0, b: {}, seen: Date.now() }); Prog.migrate(S); Spells.init();
     } else if (R) { S.fr = mergeFr(S.fr || {}, R.fr || {}); if (sameSeason(S, R)) Stats.mergeFrom(S, R); if (Prog.fixSp(S, L0, R)) Spells.init(); }
     if (base !== "cloud" && R && (R.seen || 0) > (S.seen || 0)) S.seen = R.seen;   // gains hors-ligne : jamais avant la dernière activité connue (tous appareils)
+    if (f3 && Prog.fusionRes(S, B, L, R)) Spells.init();                             // Éther, Sagesse, auxiliaires, fragments, sorts : cloud + gains de cet appareil
+    if (!S.pas) S.pas = { e: 0, s: 0, m: 0 };
+    if (R) S.envs = R.envs || []; if (R) poserRepere(R, c.ts || 0); else { REP = null; delete S.bts; }
     S.uid = u.uid; if (!(S.g && S.g.need > 0)) { S.g = { n: 0, t: "norm", need: 0, got: 0 }; nextPage(false); }
     syncTs = (c && c.ts) || 0; lastT = lastE = -1; cloudReady = true; cloudUid = u.uid; finishAway(); save(); cloudSave(true);
-  } catch (e) { console.warn("cloudLoad", e); finishAway(); }
+  } catch (e) { console.warn("cloudLoad", e); finishAway(); clearTimeout(relireT); relireT = setTimeout(() => { if (!cloudReady) cloudLoad(u); }, 20000); }   // v2.a3.80 : réseau absent → on réessaie (avant : plus aucune synchro jusqu'à la relance)
 }
 
 let lastEh = "", heat = 0, hot = 0, hotMs = 5000, last = Date.now(), ac, tt;
@@ -542,7 +552,7 @@ function away(sec) {                                   // hors-ligne : timestamp
   Stats.max("offMax", sec); const c = Passives.calc(), raw = sec, total = Math.min(raw, Fx.capH(M) * 3600), loads = Spells.loadsAt(Date.now() - raw * 1e3);
   const R = Fx.awaySlices(total, loads, (ex, len) => { const MM = Spells.modFor(ex), cc = Passives.calcWith(MM), r = Fx.awayRaw(cc, len, MM); return { eth: r.eth, sg: r.sg, burn: r.burn, mf: keysPerDay(cc.ethPS) * 5 * 100 / 86400 * MM("frag", 1) * r.micro, pg: cc.pagesPS * len }; });
   const a = { sec: total, eth: R.eth || 0, sg: R.sg || 0, burn: R.burn || 0 };
-  S.eth += a.eth; S.sg += a.sg; Stats.add("eth", a.eth); Stats.add("sg", a.sg); Stats.add("off", a.sec); Stats.add("offN", 1); Stats.add("offEth", a.eth); Stats.add("offSg", a.sg);
+  S.eth += a.eth; S.sg += a.sg; S.pas.e += a.eth; S.pas.s += a.sg; Stats.add("eth", a.eth); Stats.add("sg", a.sg); Stats.add("off", a.sec); Stats.add("offN", 1); Stats.add("offEth", a.eth); Stats.add("offSg", a.sg);
   const nf = microAdd(R.mf || 0); if (nf) { Stats.add("frP", nf); Stats.add("offFr", nf); save(); }   // micro-fragments hors-ligne (plafond passif/jour inclus)
   const nowT = Date.now(), done = []; if (S.sp && S.sp.course && S.sp.course.end <= nowT) done.push("Cours terminé : " + Spells.byId[S.sp.course.id].n); if (S.sp && S.sp.exam && S.sp.exam.end <= nowT) done.push("Examen du rang " + S.sp.exam.n + " terminé");
   window.AWAYR = { raw, sec: a.sec, eth: a.eth, sg: a.sg, burn: a.burn, pages: R.pg || 0, nf, mulE: M("ether", 1), offE: M("offlineEth", 1), offS: M("offlineSg", 1), done, idle: Spells.idleNames(), load: loads.map(l => ({ n: Spells.byIdN(l.id), m: Math.min(l.delay, total) })).filter(x => x.m > 0).map(x => x.n + " (−" + Math.round(x.m / 60) + " min)") };   // bilan détaillé (clicker/hud.js)
@@ -554,8 +564,8 @@ function tick() {
   if (AWAY_PENDING) { last = n; return; }            // état de référence pas encore choisi (cloud en cours de lecture)
   if (dt > 5) { if (document.hidden) return; const prev = last; last = n; resume(dt, prev); return; }   // onglet endormi : compté au retour, après relecture du cloud
   last = n;
-  const c = Passives.calc(); S.eth += c.ethPS * dt; Stats.add("eth", c.ethPS * dt); Stats.add("imp", c.impPS * dt); Stats.tick(dt, Spells.active(), c.ethPS, c.sgPS); statT(dt);
-  if (c.sgPS > 0) gainSg(c.sgPS * dt * pageX(), false);             // lecture automatique : silencieuse
+  const c = Passives.calc(); S.eth += c.ethPS * dt; S.pas.e += c.ethPS * dt; Stats.add("eth", c.ethPS * dt); Stats.add("imp", c.impPS * dt); Stats.tick(dt, Spells.active(), c.ethPS, c.sgPS); statT(dt);
+  if (c.sgPS > 0) { const a = c.sgPS * dt * pageX(); S.pas.s += a; gainSg(a, false); }             // lecture automatique : silencieuse
   fragTick(dt, c);
   const capG = Fx.cap(M("cpsG", CPS_GRIMOIRE)), capV = Fx.cap(M("cps", CPS_PALIERS[0]));                       // capacités (option A §5.1)
   if (n < hotG) heatG = (hotG - n) / hotGMs * capG; else { if (hotG) { hotG = 0; heatG = 0; endChaos(); } heatG = Math.max(0, heatG - M("cpsG", CPS_GRIMOIRE) * 10 * dt); }

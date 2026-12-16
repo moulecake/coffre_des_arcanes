@@ -145,6 +145,7 @@ let state = {
   inventory: {},
   chestsOpened: 0,       // compteur de coffres ouverts (depuis v2.a2.10) — enregistré dans le Firestore avec le reste de `state`
   fragments: 0,
+  rgn: 0,                // clés reçues par la recharge, au total (v2.a3.80, voir fusionCles)
  pseudo: ''           // ← AJOUT
 };
 
@@ -243,10 +244,16 @@ const serializeStateOf = st => Object.assign({}, st, { inventory: packInventory(
 const serializeState = () => serializeStateOf(state);
 const unpackState = cs => Object.assign({}, cs, { inventory: unpackInventory(cs.inventory) });
 const snapLocal = () => Object.assign({}, state, { inventory: copyInv(state.inventory) });
-const freshState = () => ({ version: CURRENT_VERSION, keys: MAX_KEYS, lastRegen: Date.now(), inventory: {}, chestsOpened: 0, fragments: 0, pseudo: '' });
-const snapBase = st => ({ uid: st.uid || '', rev: st.rev || 0, inv: copyInv(st.inventory), keys: st.keys || 0, fragments: st.fragments || 0, clickerClaimed: st.clickerClaimed || 0, donjonsClaimed: st.donjonsClaimed || 0, chestsOpened: st.chestsOpened || 0, spGot: st.spGot || 0, spUsed: st.spUsed || 0, lastRegen: st.lastRegen || 0 });
+const freshState = () => ({ version: CURRENT_VERSION, keys: MAX_KEYS, lastRegen: Date.now(), inventory: {}, chestsOpened: 0, fragments: 0, rgn: 0, pseudo: '' });
+const snapBase = st => ({ uid: st.uid || '', rev: st.rev || 0, inv: copyInv(st.inventory), keys: st.keys || 0, fragments: st.fragments || 0, clickerClaimed: st.clickerClaimed || 0, donjonsClaimed: st.donjonsClaimed || 0, rgn: st.rgn || 0, chestsOpened: st.chestsOpened || 0, spGot: st.spGot || 0, spUsed: st.spUsed || 0, lastRegen: st.lastRegen || 0 });
 function loadBase() { try { const b = JSON.parse(localStorage.getItem(BASE_KEY) || 'null'); if (b) b.inv = unpackInventory(b.inv); return b; } catch (e) { return null; } }
-function storeBase(b) { _base = b; try { localStorage.setItem(BASE_KEY, JSON.stringify(Object.assign({}, b, { inv: packInventory(b.inv) }))); } catch (e) {} }
+let _baseTxt = '';
+// Envoi en cours (v2.a3.80) : si l'appli est fermée (ou le réseau coupé) APRÈS l'écriture mais avant la réponse, le cloud contient déjà nos actions.
+// On reconnaît notre envoi (`envs` : les 8 derniers envois) et on ne rejoue que ce qui a été fait depuis ; sinon une ouverture était comptée deux fois.
+const ENVOI_KEY = BASE_KEY + '-envoi'; let _envoi = null;
+function noterEnvoi(e) { _envoi = e; try { if (e) localStorage.setItem(ENVOI_KEY, JSON.stringify(Object.assign({}, e, { base: Object.assign({}, e.base, { inv: packInventory(e.base.inv) }) }))); else localStorage.removeItem(ENVOI_KEY); } catch (x) {} }
+function lireEnvoi() { try { const e = JSON.parse(localStorage.getItem(ENVOI_KEY) || 'null'); if (e) e.base.inv = unpackInventory(e.base.inv); _envoi = e && (e.base.rev || 0) === (state.rev || 0) ? e : null; } catch (x) { _envoi = null; } }
+function storeBase(b) { _base = b; _baseTxt = JSON.stringify(Object.assign({}, b, { inv: packInventory(b.inv) })); try { localStorage.setItem(BASE_KEY, _baseTxt); } catch (e) {} }
 function ensureSuperset(inv, ref) { for (const k in (ref || {})) if (ref[k] > 0 && !(inv[k] > 0)) inv[k] = ref[k]; return inv; }
 
 // Fusion d'inventaires (clés longues). base = inventaire à la dernière synchro de cet appareil (ou null).
@@ -266,6 +273,30 @@ function mergeInventories(base, local, cloud) {
   });
   return out;
 }
+// ---- CLÉS ET FRAGMENTS (v2.a3.80) : fusion sans double recharge et sans perte ----
+// `state.rgn` = nombre total de clés données par la RECHARGE (cumulatif). Il distingue « 3 clés rechargées » (une même période ne compte qu'une fois,
+// quel que soit le nombre d'appareils) de « 3 clés gagnées » (fragments, codes : toujours additionnées).
+function fusionCles(base, L, C, now) {
+  const n = x => +x || 0, pos = x => Math.max(0, x), lr = x => Math.min(n(x) || now, now);
+  if (!base) { const k = n(C.keys); return { keys: k, fragments: n(C.fragments), rgn: Math.max(n(L.rgn), n(C.rgn)), lastRegen: k >= MAX_KEYS ? now : lr(C.lastRegen) }; }   // le cloud fait foi (pas de clés gratuites sur appareil neuf)
+  const suivi = C.rgn != null && L.rgn != null;                            // faux : une des deux sauvegardes vient d'une version sans compteur
+  const dL = pos(n(L.rgn) - n(base.rgn)), dC = pos(n(C.rgn) - n(base.rgn));
+  const lrL = lr(L.lastRegen), lrC = lr(C.lastRegen), lrB = n(base.lastRegen), lBouge = n(L.lastRegen) !== lrB, cBouge = n(C.lastRegen) !== lrB;
+  let keys = n(C.keys) + n(L.keys) - n(base.keys) - Math.min(dL, dC), rgn = n(base.rgn) + Math.max(dL, dC);
+  if (!suivi && keys > MAX_KEYS && Math.max(n(L.keys), n(C.keys)) <= MAX_KEYS) keys = MAX_KEYS;
+  let last = !lBouge ? lrC : !cBouge ? lrL : dL && !dC ? lrL : dC && !dL ? lrC : (suivi && !dL && !dC) ? Math.min(lrL, lrC) : Math.max(lrL, lrC);
+  if (dL && dC) {                                                          // rechargés des deux côtés : on reprend l'horloge du cloud jusqu'à maintenant, puis on retire ce que cet appareil a dépensé
+    const depense = n(L.keys) - n(base.keys) - dL, plus = n(C.keys) < MAX_KEYS ? Math.min(MAX_KEYS - n(C.keys), Math.floor((now - lrC) / REGEN_MS)) : 0, k2 = n(C.keys) + plus + depense;
+    if (k2 >= keys) { keys = k2; rgn = Math.max(rgn, n(C.rgn) + plus); last = n(C.keys) + plus >= MAX_KEYS ? Math.max(lrL, lrC) : lrC + plus * REGEN_MS; }
+  }
+  keys = Math.max(0, keys, dL && dC ? Math.min(n(L.keys), n(C.keys)) : 0);   // longue coupure, rechargés des deux côtés : au bénéfice du joueur, jamais moins que le plus petit des deux compteurs affichés
+  const doublon = f => pos(Math.min(n(L[f]) - n(base[f]), n(C[f]) - n(base[f])));   // mêmes fragments du Grimoire / des Donjons récupérés par les deux appareils
+  let frag = n(C.fragments) + n(L.fragments) - n(base.fragments) - doublon('clickerClaimed') - doublon('donjonsClaimed');
+  while (frag < 0 && keys > 0) { frag += FRAGS_PER_KEY; keys--; }          // une clé forgée « consomme » 5 fragments
+  frag = pos(frag);
+  while (frag >= FRAGS_PER_KEY) { frag -= FRAGS_PER_KEY; keys++; }
+  return { keys, fragments: frag, rgn, lastRegen: keys >= MAX_KEYS ? now : last };
+}
 // Fusion d'états complets (inventaire en clés longues). L = local, C = cloud.
 function mergeStates(base, L, C) {
   const M = Object.assign({}, C);
@@ -274,18 +305,13 @@ function mergeStates(base, L, C) {
   M.chestsOpened = base ? delta('chestsOpened') : Math.max(L.chestsOpened || 0, C.chestsOpened || 0);
   M.spGot = base ? delta('spGot') : Math.max(L.spGot || 0, C.spGot || 0);                      // coffres d'artefact gagnés (recyclage) : additifs entre appareils
   M.spUsed = Math.min(M.spGot, base ? delta('spUsed') : Math.max(L.spUsed || 0, C.spUsed || 0)); // … et ouverts (jamais plus d'ouverts que de gagnés)
-  let keys = base ? delta('keys') : (C.keys || 0), frag = base ? delta('fragments') : (C.fragments || 0);   // sans base : le cloud fait foi (pas de clés gratuites sur appareil neuf)
-  if (base && keys > MAX_KEYS && Math.max(L.keys || 0, C.keys || 0) <= MAX_KEYS) keys = MAX_KEYS;          // double régénération
-  while (frag >= FRAGS_PER_KEY) { frag -= FRAGS_PER_KEY; keys++; }
-  M.keys = keys; M.fragments = frag;
+  Object.assign(M, fusionCles(base, L, C, Date.now()));                    // clés, fragments, recharge
+  { const v = newerVer(L.vCadeau, C.vCadeau); if (v) M.vCadeau = v; }       // dernière version dont le cadeau a été reçu
   M.clickerClaimed = Math.max(L.clickerClaimed || 0, C.clickerClaimed || 0);
   if (L.donjonsClaimed != null || C.donjonsClaimed != null) M.donjonsClaimed = Math.max(L.donjonsClaimed || 0, C.donjonsClaimed || 0);   // pont Donjons → Coffre (idempotent, comme le Clicker)
   { const bt = [...new Set([].concat(C.donjonsButin || [], L.donjonsButin || []))]; if (bt.length) M.donjonsButin = bt; }   // objets des Donjons déjà récupérés (clés k) : union, jamais retirés
   if (L.chromaLast != null || C.chromaLast != null) M.chromaLast = Math.max(L.chromaLast || 0, C.chromaLast || 0);   // garantie des chromatiques : repère le plus récent
   M.patchSeen = newerVer(L.patchSeen, C.patchSeen);                        // dernier patchnote lu : le plus récent des deux
-  // v2.a3.66 : recharge des clés à 3 voies (avant : le plus ANCIEN des deux → la période déjà rechargée sur l'autre appareil l'était une 2e fois)
-  const lrL = L.lastRegen || 0, lrC = C.lastRegen || 0, lrB = base ? base.lastRegen || 0 : null;
-  M.lastRegen = keys >= MAX_KEYS ? Date.now() : !base ? (lrC || Date.now()) : lrL === lrB ? (lrC || Date.now()) : lrC === lrB ? (lrL || Date.now()) : Math.max(lrL, lrC) || Date.now();
   M.pseudo = C.pseudo || L.pseudo || '';
   if (L.perso && (!C.perso || (L.perso.ts || 0) > (C.perso.ts || 0))) M.perso = L.perso;
   { const st = cstMerge(L.st, C.st); if (st) M.st = st; }   // statistiques du Coffre : max par clé, jalons les plus anciens
@@ -302,23 +328,30 @@ async function syncState(reason) {
   if (window._ptuResetting) return false;                                     // réinitialisation PTU en cours : aucune écriture
   if (_syncing) { _syncAgain = true; return false; }
   _syncing = true; clearTimeout(_syncT);
-  const mut0 = _mut, L0 = snapLocal();
+  const envId = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const mut0 = _mut, L0 = snapLocal(), lecture = reason === 'frais' && !_dirty;   // « frais » : simple relecture du cloud (aucune écriture s'il n'y a rien à envoyer)
   try {
     const ref = window.doc(window.db, CHANNEL.col('players'), u.uid); let res = null;
     await window.runTransaction(window.db, async tx => {
       const snap = await tx.get(ref), data = snap.exists() ? snap.data() : {}, now = Date.now();
       const cs = data.state ? unpackState(data.state) : null;
-      const base = _base && _base.uid === u.uid ? _base : null, foreign = !!(L0.uid && L0.uid !== u.uid);
+      const repris = !!(cs && _envoi && (cs.envs || []).includes(_envoi.id) && _envoi.base.uid === u.uid);   // notre dernier envoi est bien arrivé (réponse jamais reçue)
+      const base = repris ? _envoi.base : _base && _base.uid === u.uid ? _base : null, foreign = !!(L0.uid && L0.uid !== u.uid);
       let merged, mode;
       if (!cs) { merged = _ptuSeed ? Object.assign({}, _ptuSeed) : (foreign ? freshState() : Object.assign({}, L0)); mode = 'create'; }   // PTU : graine = copie du live ou départ à zéro
       else if (foreign) { merged = Object.assign({}, cs); mode = 'adopt'; }                       // état local d'un autre compte : ignoré
-      else if (base && (cs.rev || 0) === base.rev) { merged = Object.assign({}, cs, L0); mode = 'push'; }   // cloud inchangé depuis notre dernière synchro
+      else if (base && !repris && (cs.rev || 0) === base.rev) { merged = Object.assign({}, cs, L0); mode = 'push'; }   // cloud inchangé depuis notre dernière synchro
       else { merged = mergeStates(base, L0, cs); mode = 'merge'; }
       if (data.pseudo) merged.pseudo = data.pseudo;
       merged.inventory = Object.assign({}, merged.inventory);
+      const suite = { hadBase: !!base && !repris, foreign, clickerEarned: data.clicker && data.clicker.earned, donjonsEarned: data.donjons && data.donjons.earned, donjonsButin: data.donjons && data.donjons.butin, ck: data.clicker && data.clicker.json };
+      if (lecture && cs && base && !foreign) {
+        ensureSuperset(merged.inventory, cs.inventory); ensureSuperset(merged.inventory, L0.inventory);
+        merged.uid = u.uid; merged.rev = cs.rev || 0; merged.envs = cs.envs || []; res = Object.assign({ merged, mode: mode === 'push' ? 'push' : 'frais', backups: [] }, suite); return;
+      }
       if (cs) ensureSuperset(merged.inventory, cs.inventory);                                     // garde-fou : jamais moins d'objets uniques que le cloud
       if (mode !== 'adopt' && !foreign) ensureSuperset(merged.inventory, L0.inventory);           // … ni que le local
-      merged.uid = u.uid; merged.rev = ((cs && cs.rev) || 0) + 1; merged.savedAt = now; merged.schema = SCHEMA;
+      merged.uid = u.uid; merged.rev = ((cs && cs.rev) || 0) + 1; merged.savedAt = now; merged.schema = SCHEMA; merged.envs = ((cs && cs.envs) || []).slice(-7).concat(envId);
       const bk = {}, prev = data.backups || {};
       if (cs && !prev.preMigration && (cs.schema !== SCHEMA || needsRepack(data.state.inventory))) bk.preMigration = { ts: now, state: data.state };   // copie BRUTE avant la 1re conversion
       if (cs && (!prev.daily || now - (prev.daily.ts || 0) > 864e5)) bk.daily = { ts: now, state: data.state };                                   // instantané quotidien
@@ -326,8 +359,9 @@ async function syncState(reason) {
       const body = { state: serializeStateOf(merged), lastUpdated: new Date().toISOString() }, fields = ['state', 'lastUpdated'];
       if (merged.pseudo) { body.pseudo = merged.pseudo; fields.push('pseudo'); }
       Object.keys(bk).forEach(k => fields.push('backups.' + k)); if (Object.keys(bk).length) body.backups = bk;
+      noterEnvoi({ id: envId, base: snapBase(Object.assign({}, L0, { uid: u.uid })) });
       tx.set(ref, body, { mergeFields: fields });
-      res = { merged, mode, hadBase: !!base, foreign, clickerEarned: data.clicker && data.clicker.earned, donjonsEarned: data.donjons && data.donjons.earned, donjonsButin: data.donjons && data.donjons.butin, backups: Object.keys(bk), ck: data.clicker && data.clicker.json };
+      res = Object.assign({ merged, mode, backups: Object.keys(bk) }, suite);
     });
     if (res.foreign) { try {                                                                     // copie de sécurité locale de l'état de l'autre compte (3 max)
       localStorage.setItem(LOCALBK_KEY + '-' + Date.now(), JSON.stringify(serializeStateOf(L0)));
@@ -335,13 +369,14 @@ async function syncState(reason) {
     let final = res.merged;
     if (_mut !== mut0) final = mergeStates(snapBase(L0), snapLocal(), res.merged);               // le joueur a agi pendant la synchro : on rejoue ses actions
     state = Object.assign({}, final);
-    storeBase(snapBase(res.merged)); _cloudLoaded = true; _dirty = (_mut !== mut0); _lastSync = { mode: res.mode, rev: res.merged.rev, backups: res.backups, at: Date.now() };
+    storeBase(snapBase(res.merged)); noterEnvoi(null); _cloudLoaded = true; _vuCloud = Date.now(); _dirty = (_mut !== mut0); _lastSync = { mode: res.mode, rev: res.merged.rev, backups: res.backups, at: Date.now() };
     try { localStorage.setItem(LSKEY, JSON.stringify(serializeState())); } catch (e) {}
     if (res.mode !== 'push') { if (typeof renderInventory === 'function') renderInventory(); if (typeof updateTimer === 'function') updateTimer(); }
     if (res.mode === 'merge' && res.hadBase) showToast('☁ Progression fusionnée avec ton autre appareil', 4000);
     if (res.ck) { try { _ckCloud = JSON.parse(res.ck); } catch (e) {} }
     syncLeaderboardDoc(); syncPushSchedule(); if (typeof applyPerso === 'function') { grantEvents(); applyPerso(); }
     if (_dirty) scheduleSync();
+    if (_suiteDue && reason !== 'login') { _suiteDue = false; setTimeout(() => apresSynchro(res), 0); }   // la 1re synchro avait échoué (hors ligne) : on fait maintenant ce qui l'attendait
     return res;
   } catch (e) { console.warn('[synchro] échec (hors-ligne ?) — la sauvegarde locale est conservée', e && (e.code || e.message)); _dirty = true; return false; }
   finally { _syncing = false; if (_syncAgain) { _syncAgain = false; setTimeout(() => syncState('again'), 300); } }
@@ -349,7 +384,22 @@ async function syncState(reason) {
 function scheduleSync() { if (!window.auth?.currentUser || !_cloudLoaded) return; clearTimeout(_syncT); _syncT = setTimeout(() => syncState('save'), 1200); }
 // Reprise après hors-ligne / retour sur l'onglet / fermeture : on resynchronise dès qu'il y a du travail non envoyé
 window.addEventListener('online', () => { if (_dirty) syncState('online'); });
-document.addEventListener('visibilitychange', () => { if (_dirty && window.auth?.currentUser) syncState('visibility'); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reveil(); else if (_dirty && window.auth?.currentUser) syncState('visibility'); });
+window.addEventListener('pageshow', e => { if (e.persisted) reveil(); });     // retour arrière (Grimoire, Donjons) : la page revient telle quelle, son état peut être périmé
+// ---- FRAÎCHEUR (v2.a3.80) : avant de recharger, d'ouvrir ou de recycler, on relit le cloud s'il n'a pas été vu récemment (autre appareil) ----
+// Hors ligne ou cloud muet : on attend 4 s au plus, puis le jeu continue ; fusionCles() remet les comptes justes au retour du réseau.
+let _vuCloud = 0, _secours = false, _suiteDue = false, _fraisP = null;
+const perime = age => !!window.auth?.currentUser && _cloudLoaded && navigator.onLine !== false && Date.now() - _vuCloud > age;
+function fraichir(age) {
+  if (_fraisP) return _fraisP; if (!perime(age)) return Promise.resolve();
+  const go = async () => {
+    for (let i = 0; _syncing && i < 40; i++) await new Promise(r => setTimeout(r, 100));
+    if (!perime(age)) return;
+    const res = await syncState('frais'); if (res) apresSynchro(res);
+  };
+  return _fraisP = Promise.race([go().catch(() => {}), new Promise(r => setTimeout(r, 4000))]).then(() => { if (perime(age)) _vuCloud = Date.now(); _fraisP = null; });
+}
+function reveil() { if (!window.auth?.currentUser) return; if (_dirty) syncState('visibility'); else fraichir(5000).then(() => { if (_booted) updateTimer(); }); }
 window.addEventListener('pagehide', () => { if (_dirty && window.auth?.currentUser) syncState('pagehide'); });
 setInterval(() => { if (_dirty && window.auth?.currentUser && !_syncing) syncState('retry'); }, 60000);
 window.syncInfo = () => ({ dirty: _dirty, cloudLoaded: _cloudLoaded, rev: state.rev || 0, baseRev: _base ? _base.rev : null, uid: (state.uid || '').slice(0, 6), last: _lastSync });
@@ -556,7 +606,7 @@ setInterval(() => { if (document.visibilityState === 'visible') cst('vis', 30); 
 function saveState() {
   cstFlush();
   _mut++; state.savedAt = Date.now();
-  try { localStorage.setItem(LSKEY, JSON.stringify(serializeState())); } catch (e) { console.warn('localStorage plein ou indisponible', e); }
+  try { localStorage.setItem(LSKEY, JSON.stringify(serializeState())); if (_baseTxt && _base && _base.uid === (state.uid || '')) localStorage.setItem(BASE_KEY, _baseTxt); } catch (e) { console.warn('localStorage plein ou indisponible', e); }   // état + SA base ensemble : deux onglets ouverts ne mélangent plus leurs repères
   _dirty = true; scheduleSync();                           // envoi au cloud différé (1,2 s) et fusionné : voir syncState()
 }
 
@@ -564,7 +614,12 @@ async function loadState() {                                // lecture LOCALE se
   _base = loadBase();
   const raw = localStorage.getItem(LSKEY);
   if (!raw) { saveState(); return; }
-  try { const loc = JSON.parse(raw); loc.inventory = unpackInventory(loc.inventory); state = Object.assign(state, loc); try { grantEvents(); applyPerso(); } catch (e2) {} }
+  try { const loc = JSON.parse(raw); loc.inventory = unpackInventory(loc.inventory); state = Object.assign(state, loc);
+    if (_base && (_base.rev || 0) !== (state.rev || 0)) _base = null;       // repère d'un autre onglet : on s'en remet au cloud (objets : le plus grand des deux)
+    if (state.rgn == null) state.rgn = 0;
+    lireEnvoi();
+    if (_base) _baseTxt = localStorage.getItem(BASE_KEY) || '';
+    try { grantEvents(); applyPerso(); } catch (e2) {} }
   catch (e) { try { localStorage.setItem(LSKEY + '-corrompu', raw); } catch (x) {} console.error('Sauvegarde locale illisible : copie conservée', e); }   // on n'écrase pas une sauvegarde illisible
 }
 
@@ -635,9 +690,11 @@ function afterEntry() {                                                         
 // L'inventaire n'est JAMAIS touché. Appelée après chaque fusion local/cloud (le cloud écrase `version` et `keys`).
 // v2.a3.69 : « appui simulé » sur Ouvrir le coffre : nouveau joueur (aucun coffre ouvert) ou clés offertes par une mise à jour ; s'arrête à la 1re ouverture
 function applyVersionUpdate() {
-  if (state.version === CURRENT_VERSION) return;
-  const first = !state.version;                         // sauvegarde sans version (très ancienne) : on aligne sans cadeau superflu
-  state.version = CURRENT_VERSION;
+  const first = !state.version, recue = newerVer(state.vCadeau, state.version);   // sauvegarde sans version (très ancienne) : on aligne sans cadeau superflu
+  if (state.version === CURRENT_VERSION && state.vCadeau === recue) return;
+  // v2.a3.80 : cadeau UNE fois par version, même si un autre appareil resté sur une ancienne version a remis son numéro dans le cloud
+  if (!first && cmpVer(CURRENT_VERSION, recue) <= 0) { state.version = CURRENT_VERSION; state.vCadeau = recue; saveState(); return; }
+  state.version = state.vCadeau = CURRENT_VERSION;
   if (!first) {
     state.keys = Math.max(state.keys || 0, MAX_KEYS); state.lastRegen = Date.now();
     setTimeout(() => showToast('🔑 Mise à jour — ' + MAX_KEYS + ' clés offertes, inventaire conservé'), 500);
@@ -649,11 +706,15 @@ function applyVersionUpdate() {
 // REGEN
 // ============================================================
 function processRegen(){
-  if (_authPending || (window.auth?.currentUser && !_cloudLoaded)) return;   // v2.a3.66 : jamais avant la synchro (sinon recharge comptée sur les deux appareils)
+  if (!_cloudLoaded && !_secours) return;   // v2.a3.80 : jamais avant la synchro, dès la première seconde (sinon la même recharge est comptée sur chaque appareil)
   const now = Date.now();
+  if (!(state.lastRegen <= now)) state.lastRegen = now;                     // horloge d'un appareil en avance (ou date illisible) : sans ça la recharge resterait bloquée
   const elapsed = now - state.lastRegen;
   const charges = Math.floor(elapsed / REGEN_MS);
   if(charges > 0 && state.keys < MAX_KEYS){
+    if (_fraisP) return;
+    if (perime(20000)) { fraichir(20000).then(() => { if (_booted) updateTimer(); }); return; }   // appli restée ouverte : l'autre appareil a peut-être déjà pris cette recharge
+    state.rgn = (state.rgn || 0) + Math.min(MAX_KEYS - state.keys, charges);
     cst('regen', Math.min(MAX_KEYS, state.keys + charges) - state.keys);
     state.keys = Math.min(MAX_KEYS, state.keys + charges);
     state.lastRegen += charges * REGEN_MS;
@@ -699,10 +760,11 @@ function updateTimer(){
     const elapsed = Date.now() - state.lastRegen;
     const remaining = REGEN_MS - elapsed;
     bar.style.width=Math.min(100,(elapsed/REGEN_MS)*100)+'%';
+    if(remaining <= 0) txt.textContent='Synchronisation de vos clés…'; else {
     const h=Math.floor(remaining/3600000);
     const m=Math.floor((remaining%3600000)/60000);
     const s=Math.floor((remaining%60000)/1000);
-    txt.textContent=`Prochaine clé dans ${h}h ${m.toString().padStart(2,'0')}m ${s.toString().padStart(2,'0')}s`;
+    txt.textContent=`Prochaine clé dans ${h}h ${m.toString().padStart(2,'0')}m ${s.toString().padStart(2,'0')}s`; }
   }
 
   // Fragments
@@ -914,6 +976,9 @@ function tirerLoot(special){
 function openChestV2(){
   try { const ob = document.getElementById('open-btn'); if (ob) ob.classList.remove('hint'); } catch (e) {}
   if(_authPending){ showToast('⏳ Synchronisation avec ton compte…'); return; }
+  if(isAnimating) return;
+  if (perime(30000)) { try { getAudioCtx().resume(); } catch (e) {} const ob = document.getElementById('open-btn'); if (ob) ob.disabled = true;   // clés peut-être déjà utilisées sur l'autre appareil
+    fraichir(30000).then(() => { updateTimer(); if (canOpen()) openChestV2(); else showToast('Vos clés ont déjà servi sur votre autre appareil.', 4500); }); return; }
   const special = specialPending() > 0;
   if(isAnimating||(!special&&state.keys<=0)) return;
   isAnimating = true;
@@ -1153,6 +1218,7 @@ const recycleGain = lootKey => RECYCLE_FRAGS[lootKey.split('|')[3]] || 1;
 function recycleItem(lootKey, e){
   e.stopPropagation();
   if(_authPending){ showToast('⏳ Synchronisation avec ton compte…'); return; }
+  if (perime(30000)) { fraichir(30000).then(() => recycleItem(lootKey, e)); return; }   // doublon peut-être déjà recyclé sur l'autre appareil
   if(isChroma(lootKey)) return;                                  // CHROMATIQUE : jamais recyclé (gardé pour une future transmutation)
   if((state.inventory[lootKey]||0) < 2) return;                  // on ne recycle qu'un DOUBLON : le dernier exemplaire n'est jamais retiré (et la fusion cloud garde un plancher de 1)
   cst('rec'); cst('rec.' + lootKey.split('|')[3]);
@@ -1325,7 +1391,7 @@ window.onload = function() {
   if (state.pseudo && state.pseudo.length >= 2) {
     // Joueur déjà connu sur cet appareil : l'écran d'accueil est masqué par la classe `fast` (posée dans <head>) ;
     // le Cloud est fusionné dès que Firebase répond → pendant ce court délai on bloque ouverture/recyclage (évite d'être écrasé par le Cloud).
-    _authPending = true; setTimeout(() => { _authPending = false; }, 6000);   // hors-ligne : on débloque au bout de 6 s
+    _authPending = true; setTimeout(() => { _authPending = false; _secours = true; }, 6000);   // hors-ligne : on débloque au bout de 6 s
     const ob = document.getElementById('open-btn'); if (ob) ob.disabled = true;
     bootApp();
   } else {
@@ -1491,7 +1557,7 @@ if (typeof window.onAuthStateChanged === 'function') {
       }
     } else {
       console.log("Mode Invité / Non connecté");
-      _authPending = false; document.documentElement.classList.remove('fast');   // pas connecté : on affiche l'écran d'accueil
+      _authPending = false; _secours = true; document.documentElement.classList.remove('fast');   // pas connecté : on affiche l'écran d'accueil
       if (loginBtn) loginBtn.style.display = "flex";
       const cs = document.getElementById("wl-consent"); if (cs) cs.style.display = "";
       if (userDisplay) userDisplay.style.display = "none";
@@ -1588,16 +1654,18 @@ async function executePtuReset() {
   } catch (e) { window._ptuResetting = false; console.error('PTU reset', e); showToast('❌ Réinitialisation impossible : ' + (e.code || e.message)); }
 }
 
+// À faire après chaque lecture du cloud : cadeau de version, puis gains du Grimoire et des Donjons (tous rejouables sans double gain)
+function apresSynchro(res) {
+  applyVersionUpdate();
+  claimClickerFragments(res.clickerEarned); claimDonjonsFragments(res.donjonsEarned); claimDonjonsButin(res.donjonsButin);
+}
 async function loadGameDataFromCloud(uid) {
   try {
     if (CHANNEL.ptu) await ptuEntryGate(uid);                // PTU : 1re entrée = choix copie du live / départ à zéro
     const res = await syncState('login');                   // lit le cloud, fusionne avec le local (jamais d'écrasement), écrit le résultat
     _ptuSeed = null;
-    applyVersionUpdate();
-    syncLeaderboardDoc();
-    claimClickerFragments(res ? res.clickerEarned : 0);
-    claimDonjonsFragments(res ? res.donjonsEarned : 0);
-    claimDonjonsButin(res ? res.donjonsButin : null);
+    if (res) { _suiteDue = false; apresSynchro(res); syncLeaderboardDoc(); }
+    else { _suiteDue = true; _secours = true; claimClickerFragments(0); claimDonjonsFragments(0); }   // hors ligne : cadeau de version et objets des Donjons attendent la synchro (rien n'est perdu)
   } catch (e) {
     console.error("Erreur lors du chargement des données Cloud :", e);
   }

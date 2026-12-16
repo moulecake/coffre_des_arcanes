@@ -52,6 +52,39 @@ const ProgLib = (() => {
     S.pend = mergePend(L && L.pend, R && R.pend); S.pdone = mergeDone(L && L.pdone, R && R.pdone); S.sp = norm(S.sp);
     return false;
   }
+  // ---- FUSION DES RESSOURCES ENTRE APPAREILS (v2.a3.80) : cloud + ce que CET appareil a gagné ou dépensé depuis sa dernière synchro (repère B) ----
+  // Avant : une seule des deux copies était gardée en entier → l'Éther et la Sagesse gagnés sur l'autre appareil étaient perdus (ou chacun gardait son total).
+  // `S.pas` = gains PASSIFS cumulés (e Éther, s Sagesse, m micro-fragments) : ils tombent sur tous les appareils en même temps, la période commune ne compte donc qu'une fois.
+  // Clics, sorts, achats : toujours additionnés.
+  const num = v => +v || 0, cumul = X => num(X.fr && X.fr.earned) * 100 + num(X.fr && X.fr.micro);
+  const repere = (X, ts) => clone({ ts, uid: X.uid || "", rz: num(X.rz), season: num(X.season), eth: num(X.eth), sg: num(X.sg), b: X.b || {}, bp: X.bp || {}, fr: X.fr || {}, pas: X.pas || null, co: X.sp && X.sp.course ? X.sp.course.t0 : 0, ex: X.sp && X.sp.exam ? X.sp.exam.end : 0 });
+  const fusionnable = (B, L, R) => !!(B && L && R && B.pas && L.pas && R.pas && L.uid && B.uid === L.uid && [L, R].every(X => num(X.rz) === B.rz && num(X.season) === B.season));
+  const commun = (a, b) => a > 0 && b > 0 ? Math.min(a, b) : a < 0 && b < 0 ? Math.max(a, b) : 0;   // part comptée des deux côtés
+  // Pose le résultat dans S (déjà choisi : copie locale ou cloud, pour les decks, l'équipement…). Renvoie true si des sorts ont été ajoutés.
+  function fusionRes(S, B, L, R) {
+    const p = k => commun(num(L.pas[k]) - num(B.pas[k]), num(R.pas[k]) - num(B.pas[k])), pE = p("e"), pS = p("s"), pM = p("m");
+    S.eth = Math.max(0, num(R.eth) + num(L.eth) - num(B.eth) - pE); S.sg = Math.max(0, num(R.sg) + num(L.sg) - num(B.sg) - pS);
+    S.pas = { e: num(R.pas.e) + num(L.pas.e) - num(B.pas.e) - pE, s: num(R.pas.s) + num(L.pas.s) - num(B.pas.s) - pS, m: num(R.pas.m) + num(L.pas.m) - num(B.pas.m) - pM };
+    S.b = {}; new Set([...Object.keys(L.b || {}), ...Object.keys(R.b || {})]).forEach(k => { const l = num((L.b || {})[k]), r = num((R.b || {})[k]); S.b[k] = Math.max(l, r, l + r - num(B.b[k])); });   // achetés des deux côtés : payés deux fois, donc comptés deux fois
+    if (L.bp || R.bp) { S.bp = {}; new Set([...Object.keys(L.bp || {}), ...Object.keys(R.bp || {})]).forEach(k => { S.bp[k] = Math.max(num((L.bp || {})[k]), num((R.bp || {})[k])); }); }
+    const lf = L.fr || {}, rf = R.fr || {}, bf = B.fr, t = cumul(R) + cumul(L) - cumul(B) - pM, earned = Math.max(num(lf.earned), num(rf.earned), Math.floor(t / 100));
+    const j = (lf.day || "") > (rf.day || "") ? lf : rf, memeJour = (lf.day || "") === (rf.day || ""), b0 = bf.day === j.day ? bf : {};
+    S.fr = Object.assign({}, rf, lf, { earned, micro: Math.max(0, Math.min(99.99, t - earned * 100)), day: j.day || "" }, memeJour
+      ? { today: Math.max(num(lf.today), num(rf.today), num(lf.today) + num(rf.today) - num(b0.today)), pday: Math.max(num(lf.pday), num(rf.pday)), eff: Math.min(299, Math.max(0, num(rf.eff) + Math.max(0, num(lf.eff) - num(b0.eff)))) }
+      : { today: num(j.today), pday: num(j.pday), eff: num(j.eff) });
+    const lg = L.g || {}, rg = R.g || {}; S.g = clone(num(lg.n) !== num(rg.n) ? (num(lg.n) > num(rg.n) ? lg : rg) : num(lg.got) >= num(rg.got) ? lg : rg);   // pages lues : la copie la plus avancée
+    S.seen = Math.max(num(L.seen), num(R.seen));
+    if (V(L) !== V(R) || !S.sp || !L.sp || !R.sp) return false;                                  // apprentissage remis à zéro d'un côté : fixSp a déjà tranché
+    const sp = S.sp, n0 = Object.keys(sp.learned).length + Object.keys(sp.exDone).length;
+    [L.sp, R.sp].forEach(o => {                                                                  // rien de ce qui a été payé ou réussi n'est perdu
+      Object.assign(sp.learned, Object.assign({}, o.learned, sp.learned)); Object.assign(sp.exDone, Object.assign({}, o.exDone, sp.exDone)); sp.rank = Math.max(sp.rank | 0, o.rank | 0);
+      if (!sp.school && o.school) { sp.school = o.school; sp.schoolAt = o.schoolAt; } if (!sp.school2 && o.school2 && o.school2 !== sp.school) { sp.school2 = o.school2; sp.school2At = o.school2At; }
+      if (!sp.course && o.course && o.course.t0 !== B.co && !sp.learned[o.course.id]) sp.course = clone(o.course);
+      if (!sp.exam && o.exam && o.exam.end !== B.ex && !sp.exDone[o.exam.n]) sp.exam = clone(o.exam);
+    });
+    if (sp.course && sp.learned[sp.course.id]) sp.course = null; if (sp.exam && sp.exDone[sp.exam.n]) sp.exam = null;
+    return Object.keys(sp.learned).length + Object.keys(sp.exDone).length !== n0;
+  }
   const pending = S => { const d = new Set(S.pdone || []); return (S.pend || []).filter(e => e && !d.has(e.k)); };
   const ack = (S, k) => { if (!Array.isArray(S.pdone)) S.pdone = []; if (!S.pdone.includes(k)) S.pdone.push(k); };
   // Règles
@@ -144,7 +177,7 @@ const ProgLib = (() => {
     S.spV = V(S) + 1;                                                     // la sanction RETIRE de la progression : sans cet incrément, le cloud (plus avancé, il a encore le sort) la ferait annuler à la synchro (§21)
     return lost;
   }
-  return { SPV, COST, TIME, EX, examKey, TAXE, taxe, CHEAT, cheatOdds, cheatRoll, cheatCan, cheatWin, cheatCaught, SCHOOLS, chooseSchool, chooseSchool2, proposeSpe2, schoolMul, resetLearning, proposeSpe, emptySp, norm, migrate, score, decide, fixSp, mergePend, mergeDone, pending, ack, slots, doneAt, canLearn, conds, canExam, startExam, finishExam };
+  return { SPV, COST, TIME, EX, examKey, TAXE, taxe, CHEAT, cheatOdds, cheatRoll, cheatCan, cheatWin, cheatCaught, SCHOOLS, chooseSchool, chooseSchool2, proposeSpe2, schoolMul, resetLearning, proposeSpe, emptySp, norm, migrate, score, decide, fixSp, repere, fusionnable, fusionRes, mergePend, mergeDone, pending, ack, slots, doneAt, canLearn, conds, canExam, startExam, finishExam };
 })();
 const Prog = ProgLib;
 if (typeof module !== "undefined") module.exports = ProgLib;

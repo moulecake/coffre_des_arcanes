@@ -24,14 +24,19 @@ const PATCHNOTES = [
         '**Inventaire** : filtre « Doublons », défilement plus doux, cartes qui s’inclinent avec le téléphone.',
         '**Accueil** : nouvelles icônes, bouton Menu plus visible.'
       ] },
-      { t: '📖 L’Académie s’agrandit', h: 'Seconde école de magie, paliers à acheter, et la synchronisation téléphone / PC enfin fiable.', items: [
+      { t: '📖 L’Académie s’agrandit', h: 'Seconde école de magie et paliers à acheter.', items: [
         '**Visite guidée du Grimoire** : l’Archimage Blanchefleur vous fait le tour du Voile, du Grimoire et de l’Académie (à revoir avec le bouton « ? »).',
         '**Les bâtiments deviennent des auxiliaires** : Lutin Scribe, Pylône, Bougie… portent enfin un nom qui leur ressemble.',
         '**Paliers à acheter** : sous chaque auxiliaire, 8 paliers (10 à 300). Atteint, un palier se met à pulser : achetez-le pour multiplier tout ce que produit cet auxiliaire (×2, puis ×1,5 après 100 ; les effets se cumulent). Les paliers 10 à 100 déjà atteints vous sont offerts.',
         '**Seconde école** : après l’examen IV, choisissez-en une seconde (bonus à moitié, apparences débloquées). Toutes les écoles sont consultables.',
-        '**Synchronisation** : clés, Éther, Sagesse et micro-fragments ne se dédoublent plus et ne se perdent plus entre vos appareils.',
         '**Emplacements de sorts** : le 6e emplacement se débloque bien.',
         '**Diplôme** : il ne se déroule plus deux fois.'
+      ] },
+      { t: '🔄 Un seul coffre, plusieurs appareils (16/12)', h: 'Ordinateur et téléphone : la même partie, partout.', items: [
+        '**Clés** : une même recharge ne compte plus deux fois quand vous changez d’appareil, et une clé gagnée n’est plus perdue.',
+        '**Éther, Sagesse et micro-fragments** : les gains de chaque appareil s’additionnent au lieu de s’écraser.',
+        '**Ouverture puis fermeture rapide** : le coffre ouvert est compté une seule fois.',
+        '**Hors connexion** : vous jouez normalement, tout se remet d’accord au retour du réseau.'
       ] },
       { t: '⚡ Plus fluide partout', h: 'Moins de saccades, surtout sur téléphone.', items: [
         '**Ciel étoilé**, **ouverture du coffre** et **Donjons** allégés, en particulier l’onglet Défis.',

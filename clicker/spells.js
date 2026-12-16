@@ -387,7 +387,7 @@ const Spells = (() => {
     }
     const ex = Prog.finishExam(S, n);                                         // examen terminé (même hors ligne : timestamp absolu)
     if (ex) { dirty = 1; Stats.add("exam", 1); Stats.ms("exam" + ex); Stats.snap("exam" + ex); bars(); save(); if (window.cloudSave) cloudSave(true); if (window.Academy) Academy.examDone(ex); }
-    { const b = mod("burn", 0); if (b > 0) { const x = Math.min(S.sg, b * Passives.calc().sgPS * dt); S.sg -= x; S.eth += x * 20; Stats.add("eth", x * 20); } }
+    { const b = mod("burn", 0); if (b > 0) { const x = Math.min(S.sg, b * Passives.calc().sgPS * dt); S.sg -= x; S.eth += x * 20; if (S.pas) { S.pas.s -= x; S.pas.e += x * 20; } Stats.add("eth", x * 20); } }
     { const A = sp().act || {}, eqs = eqIds(); for (const k in A) { if (eqs.indexOf(k) < 0) delete A[k]; else if (A[k] <= n) { delete A[k]; dirty = 1; toast(byId[k].n + " est maintenant actif"); } } }          // fin de la recharge d'activation
     fxs = fxs.filter(f => f.u > n); sp().fx = fxs; sp().st = [mirror, presc, clicks, dblV, dblG]; tickBars(n); if (window.Academy) Academy.tick(n); if (window.Hud) Hud.tick(n);
   };
