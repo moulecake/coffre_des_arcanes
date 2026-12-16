@@ -260,7 +260,7 @@
     const s = this.salle(), c = s.choix[k];
     if (c.utiliser) {
       if (!this.f.traits.has(c.utiliser)) return { refuse: 'Aucun objet équipé n\'a le trait « ' + c.utiliser + ' ».' };
-      this.utilises.add(c.utiliser); this.dire(c.t + ' — objet utilisé' + (this.d.infini ? ' (bloqué 24 h, jamais perdu)' : ' (surchargé par l’Académie : il ne s’épuise pas)')); this.applique(c.ok); if (!this.fin) this.suivante(); return { auto: true };
+      this.utilises.add(c.utiliser); this.dire(c.t + ' — objet utilisé' + (this.d.infini ? ' (bloqué 20 h, jamais perdu)' : ' (surchargé par l’Académie : il ne s’épuise pas)')); this.applique(c.ok); if (!this.fin) this.suivante(); return { auto: true };
     }
     if (!c.jet) { this.dire(c.t); this.applique(c.ok); if (!this.fin) this.suivante(); return { auto: true }; }
     const r = M.test(this.f, this.optScene(c), this.rng); this.flags.avProchain = false; this.flags.desavProchain = false;

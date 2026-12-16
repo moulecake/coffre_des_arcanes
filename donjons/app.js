@@ -109,7 +109,7 @@
     return Object.assign({}, x, { eq: eqLegal(x.eq, f.dormants), p: Math.min(x.p || 0, g) });
   }
   const objetsEquipes = () => { const e = equip(); return SL.map(k => e[k]).filter(Boolean).concat(e.besace); };
-  // EXEMPLAIRES : un objet ne se PORTE qu'une fois, mais s'il est possédé en N copies, une copie épuisée (Île Maudite, 24 h) est remplacée par une
+  // EXEMPLAIRES : un objet ne se PORTE qu'une fois, mais s'il est possédé en N copies, une copie épuisée (Île Maudite, 20 h) est remplacée par une
   // copie encore chargée : l'objet reste utilisable tant qu'il reste au moins une copie chargée. L'inventaire du Coffre fait foi (copies recyclées).
   const nbPossede = id => ext.nb[id] || 0, nbPorte = id => SL.filter(k => S.eq[k] === id).length + S.besace.filter(x => x === id).length;
   const libres = id => nbPossede(id) - DJ.enRecharge(etat(), id, Date.now());
@@ -246,9 +246,9 @@
   $('nav').innerHTML = NAV.map(([k, l, ic]) => '<button class="pastille" data-nav="' + k + '"><i>' + ic() + '</i>' + l + '</button>').join('');
   $('nav').addEventListener('click', e => { const b = e.target.closest('[data-nav]'); if (!b) return; const s = sortie();
     if (s && !permis(s, b.dataset.nav)) { info(b, '<b>' + s.titre + '</b><br>' + (s.ecran === 'defis' && b.dataset.nav === 'expedition' ? 'On ne quitte pas un combat pour partir à l’aventure. Finissez-le d’abord.' : LOIN[b.dataset.nav])); return; } aller(b.dataset.nav); });
-  // ----- EN SORTIE (expédition, Fosse ou Arène, entraînement compris) : seuls l'écran de la sortie et le Mage, en consultation, restent ouverts -----
+  // ----- EN SORTIE (expédition, Fosse ou Arène, entraînement compris) : seuls l'écran de la sortie, le Mage en consultation et le Bestiaire restent ouverts -----
   // Fini dès que le bilan est versé. Les visites guidées ne sont pas concernées. Compte aussi une sortie gardée sur l'appareil (rechargement, autre fenêtre).
-  const LOIN = { comptoir: 'Le Comptoir est resté à l’Académie : aucun marchand à portée de voix. Vous pourrez acheter à votre retour.', bestiaire: 'Le Livre des Monstres est resté sur son pupitre, à l’Académie. Vous le retrouverez à votre retour.', defis: 'Les portes des Défis sont à l’Académie. Finissez d’abord votre sortie.', expedition: 'Finissez d’abord ce que vous avez commencé.' };
+  const LOIN = { comptoir: 'Le Comptoir est resté à l’Académie : aucun marchand à portée de voix. Vous pourrez acheter à votre retour.', defis: 'Les portes des Défis sont à l’Académie. Finissez d’abord votre sortie.', expedition: 'Finissez d’abord ce que vous avez commencé.' };
   function sortie() {
     if (enTuto || tutoA || !charge) return null;
     const duel = a => ({ ecran: 'defis', cat: a ? null : 'fosse', titre: a ? 'Vous êtes en plein duel' : 'Vous êtes en plein combat', ou: a ? 'l’Arène' : 'la Fosse', retour: a ? 'Retour au duel' : 'Retour au combat' }), exp = { ecran: 'expedition', cat: 'donjon', titre: 'Vous êtes en pleine expédition', ou: 'votre expédition', retour: 'Retour à l’expédition' };
@@ -256,7 +256,7 @@
     if (partie) return partie._verse ? null : exp;
     return lirePartie() ? exp : null;
   }
-  const permis = (s, k) => k === s.ecran || k === 'mage';
+  const permis = (s, k) => k === s.ecran || k === 'mage' || k === 'bestiaire';   // le Livre des Monstres voyage avec le mage
   function majNav() {
     const s = sortie();
     document.querySelectorAll('#nav .pastille').forEach(b => { const k = b.dataset.nav, f = !!s && !permis(s, k); b.classList.toggle('ferme', f); b.setAttribute('aria-disabled', f); b.classList.toggle('retour', !!s && k === s.ecran && ecran !== k); });
@@ -324,7 +324,7 @@
     ['Garde', 'Arène', 'Vous renoncez à frapper ce tour : +3 DEF jusqu’à votre prochain tour.'],
     ['Élixir de joute', 'Arène, Comptoir', 'Une seule potion par duel, des deux côtés. L’élixir de base soigne 2d6+3 PV ; l’élixir de joute du Comptoir, 3d6+4. La ceinture gravée ajoute 1 PV par rang. Les fioles et les objets de soin ne fonctionnent pas dans l’Arène.'],
     ['Tranche', 'Puissance d’Arène', 'Écuyers (0-19), Bretteurs (20-29), Duellistes (30-39), Champions (40-49), Maîtres d’armes (50+). Vos adversaires viennent de votre tranche ; l’entrée et les gains en dépendent.'],
-['Recharge', '24 h, Île Maudite', 'Au retour de l’Île Maudite, l’équipement porté doit se recharger 24 h avant d’y retourner. Cela ne bloque que l’Île : un objet en recharge sert normalement à l’Entraînement, au Quotidien, à la Fosse et à l’Arène, qui n’épuisent jamais rien.'],
+['Recharge', '20 h, Île Maudite', 'Au retour de l’Île Maudite, l’équipement porté doit se recharger 20 h avant d’y retourner. Cela ne bloque que l’Île : un objet en recharge sert normalement à l’Entraînement, au Quotidien, à la Fosse et à l’Arène, qui n’épuisent jamais rien.'],
     ['Égide', 'protection, Fosse', 'Le bouclier magique payé avec l’entrée de la Fosse : il protège votre équipement, qui ne part pas en recharge, même en cas de défaite. Dans l’Arène, le signe de l’Égide annonce autre chose : l’adversaire va se mettre en garde.']
   ];
   function ouvrirAide(onglet, remplace) {
@@ -374,7 +374,7 @@
     const C = commandesDuJour();
     $('avant').innerHTML = (S.titreExp === 'portes' ? bandeauSaison('portes') : '') + '<div class="portes">' + portes + '</div>'
       + '<article class="pane quete">' + (S.titreExp === 'carte' ? bandeauSaison('carte') : '') + '<div class="dim sm">' + sous + '</div><div class="lieu">' + lieu + '</div><p class="resume">' + esc(d.resume.replace(' (Même scénario toute la semaine.)', '')) + '</p>'
-      + '<div class="infos"><span class="tag or">' + rec + '</span>' + (S.mode === 'infini' ? '<span class="tag ko">équipement en recharge 24 h au retour</span>' : '<span class="tag vio">équipement surchargé : rien ne s’épuise</span>') + '</div>'
+      + '<div class="infos"><span class="tag or">' + rec + '</span>' + (S.mode === 'infini' ? '<span class="tag ko">équipement en recharge 20 h au retour</span>' : '<span class="tag vio">équipement surchargé : rien ne s’épuise</span>') + '</div>'
       + '<div class="pane" style="background:rgba(0,0,0,.2);margin-bottom:12px;padding:10px"><div class="mini-mage"><div class="vignettes">' + (vign || '<span class="dim sm">Aucun objet équipé.</span>') + '</div><div class="mini-stats"><span>' + f.pvMax + '<small>PV</small></span><span>+' + f.atq + '<small>ATQ</small></span><span>' + f.def + '<small>DEF</small></span><span>+' + f.jds + '<small>JdS</small></span></div></div>'
       + '<div style="margin-top:8px;text-align:right"><button class="btn mini" data-nav-to="mage">Préparer mon Mage ›</button></div></div>'
       + '<button class="cta" id="b-partir"' + (err ? ' disabled' : '') + '>Entrer</button><p class="erreur">' + esc(err) + '</p></article>'
@@ -551,7 +551,7 @@
     const v = p._verse, cl = p.fin === 'echec' ? 'ko' : p.fin === 'reussite' ? 'ok' : 'or';
     return '<span class="plaque' + (cl === 'ko' ? ' ko' : '') + '">Fin de l’expédition</span><div class="bilan"><div class="res ' + cl + '">' + { reussite: 'Réussite', partielle: 'Réussite partielle', echec: 'Échec', retour: 'Retour' }[p.fin] + '</div><p>' + v.txt + '</p>'
       + (p.butins.length ? '<ul class="butins">' + p.butins.map(b => '<li>' + esc(b) + '</li>').join('') + '</ul>' : '') + motProf()
-      + (p.d.infini ? '<p class="note">Vos objets ne sont jamais perdus : ils seront de nouveau utilisables dans 24 h (ou plus tôt au Comptoir).</p>' : '')
+      + (p.d.infini ? '<p class="note">Vos objets ne sont jamais perdus : ils seront de nouveau utilisables dans 20 h (ou plus tôt au Comptoir).</p>' : '')
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">' + BTN_HISTO + '<button class="btn" data-act="livre">Livre des Monstres</button><button class="btn pri" data-act="retour" style="grid-column:1/-1">Retour à l’expédition</button></div></div>';
   }
   function verser() {
@@ -561,15 +561,15 @@
     if (p.d.infini) {
       const e = p.etagesFinis(), rap = p.poRapportes(); DJ.gagnerPO(etat(), rap); if (rap) cmdEv('butin', rap); cmdEv('etage', e);
       S.tp = Math.max(0, S.tp - (p.tpDepart - p.tp));
-      DJ.mettreEnRecharge(etat(), p._equip || objetsEquipes().map(o => o.id), Date.now()); if (e > S.record) S.record = e; DJ.stat(etat(), 'etages', e);   // recharge 24 h : Île Maudite SEULEMENT
-      return { txt: (p.fin === 'retour' ? 'Rentré sain et sauf : <b>' + rap + ' PO</b> rapportés.' : p.po ? 'Ramené, réanimé et soigné : taxe de résurrection −' + Math.round(p.taxe * 100) + ' % → <b>' + rap + ' PO</b> sur ' + p.po + '.' : 'Ramené, réanimé et soigné. Vous n’aviez pas encore de butin à perdre.') + '<br><span class="dim sm">' + e + ' étage(s) terminé(s) · équipement en recharge 24 h</span>' };
+      DJ.mettreEnRecharge(etat(), p._equip || objetsEquipes().map(o => o.id), Date.now()); if (e > S.record) S.record = e; DJ.stat(etat(), 'etages', e);   // recharge 20 h : Île Maudite SEULEMENT
+      return { txt: (p.fin === 'retour' ? 'Rentré sain et sauf : <b>' + rap + ' PO</b> rapportés.' : p.po ? 'Ramené, réanimé et soigné : taxe de résurrection −' + Math.round(p.taxe * 100) + ' % → <b>' + rap + ' PO</b> sur ' + p.po + '.' : 'Ramené, réanimé et soigné. Vous n’aviez pas encore de butin à perdre.') + '<br><span class="dim sm">' + e + ' étage(s) terminé(s) · équipement en recharge 20 h</span>' };
     }
     DJ.gagnerFragments(etat(), g); if (p.d.mode === 'quotidien' && p.fin === 'reussite') cmdEv('quotidiens', 1); if (!g) return { txt: '<span class="dim">Aucun fragment' + (p.d.mode === 'entrainement' ? ' : à l’entraînement, seule la victoire sur le gardien rapporte.' : '.') + '</span>' };
     return { txt: '<b>+' + g + ' fragment' + (g > 1 ? 's' : '') + '</b>' + (p.fin === 'echec' && p.gardienAtteint ? ' (gardien atteint)' : '') };
   }
   // ----- historique / carnet -----
-  function ouvrirHistorique(titre) {
-    const L = partie._journal; let h = '';
+  function ouvrirHistorique(titre, lignes) {
+    const L = lignes || partie._journal; let h = '';
     L.forEach(l => { if (/^— Tour/.test(l)) h += '<div class="lbl-m" style="margin-top:8px">' + esc(l.replace(/—/g, '').trim()) + '</div>'; else if (/^★/.test(l)) h += '<div class="journal-l" style="color:var(--or2)">' + esc(l) + '</div>'; else h += '<div class="journal-l"' + (/d20 /.test(l) ? ' style="color:var(--dim)"' : '') + '>' + esc(l.replace(' (truqué)', '')) + '</div>'; });
     ouvrir(titre, h || '<p class="dim">Rien encore.</p>');
   }
@@ -832,6 +832,9 @@
   AIDE_SLOT.anneau2 = AIDE_SLOT.anneau1;
   // où un objet est-il déjà porté ? (autre main, autre anneau, besace) → nom de l'emplacement ou null
   const porteOu = id => { const k = SL.find(x => S.eq[x] === id); if (k) return NOM_SLOT(k); const i = S.besace.indexOf(id); return i >= 0 ? 'Besace' : null; };
+  // filtre « Masquer en recharge » : éteint par défaut, gardé d'un emplacement à l'autre jusqu'à la fermeture de la page
+  let sansCd = false;
+  const SABLIER = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12M6 21h12M7.500 3c0 5 4.500 6 4.500 9s-4.500 4-4.500 9M16.500 3c0 5-4.500 6-4.500 9s4.500 4 4.500 9"/><path d="M9.500 18.500h5" stroke-opacity=".6"/></svg>';
   function choisirObjet(k) {
     const besace = k[0] === 'b' && k.length === 2, slot = besace ? 'besace' : k;
     const liste = collection().filter(o => M.emplacements(o).includes(slot)).map(o => { const a = M.apport(o, slot); return { o, a, score: a.atq * 2 + a.def * 2 + a.jds * 1.5 + a.pv * .5 + o.quete.traits.length * .3 }; }).sort((x, y) => y.score - x.score || RORD[x.o.rarete] - RORD[y.o.rarete]);
@@ -839,13 +842,14 @@
     // ce que porterait le Mage avec cet objet ici ; tropH : ce serait le 4e objet harmonisé → refusé
     const avec = id => { const eq = Object.assign({}, S.eq); SL.forEach(s => { if (eq[s] === id) delete eq[s]; }); if (!besace) { eq[k] = id; if (k === 'main' && byId[id].quete.slot === 'deux_mains') delete eq.main_g; if (k === 'main_g' && eq.main && byId[eq.main].quete.slot === 'deux_mains') delete eq.main; } return eq; };
     const tropH = id => !besace && estH(id) && nbH(avec(id)) > M.MAX_HARMO;
-    ouvrir(NOM_SLOT(k) + ' · ' + liste.length + ' objet(s)', '<div class="champ"><input class="recherche" id="f-rech" placeholder="Rechercher un objet ou un trait…"><button class="btn slot-aide-b" data-slot-aide aria-label="Ce que donne cet emplacement" title="Ce que donne cet emplacement">' + ICO_AIDE + '</button></div><div class="slot-aide" id="slot-aide" hidden>' + AIDE_SLOT[slot] + '</div><div class="rar-filtres" id="f-rar">' + ['', 'C', 'PC', 'R', 'TR', 'L', 'A'].map(r => '<button data-rar="' + r + '"' + (r ? ' style="--rc:' + RC[r] + '"' : '') + ' class="' + (r === '' ? 'on' : '') + '">' + (r || 'Toutes') + '</button>').join('') + '<button data-hf class="h-filtre">H</button></div>'
+    ouvrir(NOM_SLOT(k) + ' · ' + liste.length + ' objet(s)', '<div class="champ"><input class="recherche" id="f-rech" placeholder="Rechercher un objet ou un trait…"><button class="btn slot-aide-b" data-slot-aide aria-label="Ce que donne cet emplacement" title="Ce que donne cet emplacement">' + ICO_AIDE + '</button></div><div class="slot-aide" id="slot-aide" hidden>' + AIDE_SLOT[slot] + '</div><div class="rar-filtres" id="f-rar">' + ['', 'C', 'PC', 'R', 'TR', 'L', 'A'].map(r => '<button data-rar="' + r + '"' + (r ? ' style="--rc:' + RC[r] + '"' : '') + ' class="' + (r === '' ? 'on' : '') + '">' + (r || 'Toutes') + '</button>').join('') + '<button data-hf class="h-filtre">H</button><button data-cdf class="cd-filtre' + (sansCd ? ' on' : '') + '" aria-pressed="' + sansCd + '">' + SABLIER + 'Masquer en recharge</button></div>'
       + (actuel ? '<button class="btn mini dng" data-retirer="1" style="margin-bottom:8px">Retirer l’objet équipé</button>' : '') + '<p class="f-harmo' + (nbH(S.eq) >= M.MAX_HARMO ? ' plein' : '') + '"' + (besace ? ' hidden' : '') + '>Objets harmonisés (H) portés : <b>' + nbH(S.eq) + ' / ' + M.MAX_HARMO + '</b>' + (nbH(S.eq) >= M.MAX_HARMO ? ' · retirez-en un pour en porter un autre' : '') + '</p><div id="f-liste"></div>', {
       input: e => { if (e.target.id === 'f-rech') { q = e.target.value.toLowerCase(); rendreListe(); } },
       click: e => {
         const r = e.target.closest('[data-rar]'); if (r) { const v = r.dataset.rar; if (!v) rars.clear(); else rars.has(v) ? rars.delete(v) : rars.add(v);
           document.querySelectorAll('#f-rar [data-rar]').forEach(b => b.classList.toggle('on', b.dataset.rar ? rars.has(b.dataset.rar) : !rars.size)); rendreListe(); return; }
         if (e.target.closest('[data-slot-aide]')) { const x = $('slot-aide'); x.hidden = !x.hidden; return; }
+        const cf = e.target.closest('[data-cdf]'); if (cf) { sansCd = !sansCd; cf.classList.toggle('on', sansCd); cf.setAttribute('aria-pressed', sansCd); rendreListe(); return; }
         const hb = e.target.closest('[data-hf]'); if (hb) { hf = (hf + 1) % 3; hb.className = 'h-filtre' + (hf ? ' on' : '') + (hf === 2 ? ' sans' : ''); hb.textContent = hf === 1 ? 'H seuls' : hf === 2 ? 'sans H' : 'H'; rendreListe(); return; }
         if (e.target.closest('[data-retirer]')) { if (besace) S.besace.splice(+k[1], 1); else delete S.eq[k]; }
         else { const b = e.target.closest('[data-obj]'); if (!b) return; const id = b.dataset.obj;
@@ -855,7 +859,7 @@
         sauver(); fermer(); rMage();
       } });
     function rendreListe() {
-      $('f-liste').innerHTML = liste.filter(x => (!rars.size || rars.has(x.o.rarete)) && (!hf || (hf === 1) === (x.o.harmonisation !== false)) && (!q || x.o.nom.toLowerCase().includes(q) || x.o.quete.traits.map(T).join(' ').includes(q))).slice(0, 80).map(x => { const o = x.o, b = []; ['pv', 'atq', 'def', 'jds'].forEach(s => { if (x.a[s]) b.push((x.a[s] > 0 ? '+' : '') + x.a[s] + ' ' + s.toUpperCase()); }); if (x.a.de) b.push(x.a.de); const so = soinLbl(o, slot); if (so) b.push(so); const cd = cdVu(o.id);
+      $('f-liste').innerHTML = liste.filter(x => (!rars.size || rars.has(x.o.rarete)) && (!hf || (hf === 1) === (x.o.harmonisation !== false)) && (!sansCd || !recharge(x.o.id)) && (!q || x.o.nom.toLowerCase().includes(q) || x.o.quete.traits.map(T).join(' ').includes(q))).slice(0, 80).map(x => { const o = x.o, b = []; ['pv', 'atq', 'def', 'jds'].forEach(s => { if (x.a[s]) b.push((x.a[s] > 0 ? '+' : '') + x.a[s] + ' ' + s.toUpperCase()); }); if (x.a.de) b.push(x.a.de); const so = soinLbl(o, slot); if (so) b.push(so); const cd = cdVu(o.id);
         const ailleurs = o.id !== actuel ? porteOu(o.id) : null;
         return '<button class="ligne-obj' + (o.id === actuel ? ' equipe' : '') + (ailleurs ? ' ailleurs' : '') + (tropH(o.id) ? ' trop-h' : '') + '"' + (tropH(o.id) ? ' aria-disabled="true"' : '') + ' data-obj="' + o.id + '" style="--rc:' + RC[o.rarete] + '"><span class="lo-img">' + img(o) + (o.harmonisation !== false && !besace ? '<span class="h">H</span>' : '') + '</span><span class="n"><b style="color:var(--rc)">' + esc(o.nom) + '</b>' + (tropH(o.id) ? '<span class="lo-porte">refusé : 3 objets harmonisés déjà portés</span>' : ailleurs ? '<span class="lo-porte">déjà porté : ' + esc(ailleurs) + ' (il y sera retiré)</span>' : '') + '<span>' + (nbPossede(o.id) > 1 ? '×' + nbPossede(o.id) + ' · ' : '') + o.rarete + (o.harmonisation !== false && !besace ? ' · à harmoniser' : '') + (o.quete.traits.length ? ' · ' + o.quete.traits.map(T).join(', ') : '') + (etatVu(o.id) ? ' · ' + etatVu(o.id) : '') + '</span></span><span class="gain">' + (b.map(t => '<span>' + t + '</span>').join('') || '—') + '</span></button>'; }).join('') || '<p class="dim sm">Aucun objet.</p>';
     }
@@ -1188,7 +1192,7 @@
       { sel: '#medaillons .medaillon:nth-child(4)', txt: '<b>JdS = Jet de Sauvegarde.</b> Pour les épreuves de ruse, de savoir ou de réflexes : on lance un <b>d20</b> (dé à 20 faces), on ajoute ce bonus, et il faut atteindre un seuil, le <b>DD</b> (degré de difficulté), pour réussir l’action demandée.' },
       { sel: '#poupee', txt: 'Chaque emplacement accueille un objet de votre collection. La rareté donne la force ; les <b>traits</b> (feu, lumière, nage…) donnent l’<b>avantage</b> au bon moment : deux dés, le meilleur compte.' },
       { sel: '.aide-lk', txt: '<b>Restez appuyé</b> sur un emplacement pour le <b>verrouiller</b> : un petit cadenas apparaît et l’objet ne peut plus être changé par erreur.' },
-      { sel: '#sets-pane', txt: 'Enregistrez plusieurs <b>équipements</b> et changez en un geste. Indispensable sur l’Île Maudite, où l’équipement se recharge 24 h au retour.' },
+      { sel: '#sets-pane', txt: 'Enregistrez plusieurs <b>équipements</b> et changez en un geste. Indispensable sur l’Île Maudite, où l’équipement se recharge 20 h au retour.' },
       { ecran: 'bestiaire', sel: '.nav-livre', txt: 'Le <b>Livre des Monstres</b> : ‹ › tournent les pages, « » sautent d’une saison à l’autre.' },
       { sel: '#livre', txt: 'Il se remplit à chaque rencontre. Vaincre une créature révèle ses faiblesses ; la maîtriser révèle tout.' },
       { ecran: 'expedition', sel: null, txt: 'Assez de théorie ! L’Académie vous <b>prête</b> un équipement pour un essai guidé sur les Pontons Noyés. Allons-y.' }
@@ -1598,7 +1602,7 @@
     const E = fosse && fosse.etape; if (!E || !E.pages) return; cancelTexte(); E.fini = true;
     const el = document.querySelector('.dialogue-f .texte'); if (el) el.innerHTML = pageHtml(E);
     const s = document.querySelector('.dialogue-f .suite-f'); if (s) s.hidden = vitesseF !== 'manuel';
-    if (vitesseF !== 'manuel') { const lu = (E.type === 'phase' ? 2800 : E.type === 'init' ? 2400 : 900 + 30 * lenJ(E.pages[E.page])) / FACT[vitesseF]; fosse.tAuto = setTimeout(suiteTexte, lu); }
+    if (vitesseF !== 'manuel') { const lu = (E.type === 'phase' ? 2800 : E.type === 'init' ? 2400 : 900 + 30 * lenJ(E.pages[E.page])) / FACT[vitesseF]; const auto = () => { if (!fosse) return; if ($('modale').classList.contains('on')) { fosse.tAuto = setTimeout(auto, 400); return; } suiteTexte(); }; fosse.tAuto = setTimeout(auto, lu); }   // une fenêtre ouverte (Carnet…) met le mode Auto en pause
   }
   function suiteTexte() { const E = fosse && fosse.etape; if (!E) return; clearTimeout(fosse.tAuto); if (E.pages && E.page < E.pages.length - 1) { E.page++; taperPage(); } else etapeSuivante(); }
   // 1er toucher : toute la page ; 2e : la page suivante, puis la bulle suivante
@@ -1682,7 +1686,7 @@
       + (b.phase > 1 && !init ? '<div class="meca-vn">' + [2, 3].filter(n => b.phase >= n).map(n => '<span>' + FO.MECA[b.meca[n - 1]].nom + '</span>').join('') + '</div>' : '')
       + (init ? '<div class="debut-ban"><b>Début du combat</b><div class="jets">' + init.slice().sort((x, y) => y.total - x.total).map(j => '<span class="' + (j.k === 'B' ? 'boss' : j.k === 0 ? 'moi' : '') + '"><em>' + j.total + '</em>' + esc(j.k === 'B' ? b.nom.replace(/^(Le |La |L’)/, '') : j.k === 0 ? 'Vous' : nomF(EQ[j.k])) + '<small>d20 ' + j.d + (j.bonus ? ' + ' + j.bonus : '') + '</small></span>').join('') + '</div></div>' : '')
       + (phaseEv ? '<div class="phase-ban"><b>Phase ' + phaseEv.n + '</b><span>' + FO.MECA[phaseEv.meca].nom + '</span><small>' + esc(FO.MECA[phaseEv.meca].txt) + '</small></div>' : '')
-      + '</div></div>';
+      + BTNS_SCENE() + '</div></div>';
     // --- l'ordre d'initiative (le tour en cours brille) ---
     const quiK = qui === 'B' ? 'B' : qui;
     h += '<div class="initiative">' + C.ordre.map(k => { const m = k === 'B' ? null : EQ[k];
@@ -1700,8 +1704,7 @@
         + (coups[m.i] ? '<span class="flottant">−' + coups[m.i] + '</span>' : '') + (soins[m.i] ? '<span class="flottant vert">+' + soins[m.i] + '</span>' : '') + '</' + tag + '>'; }).join('') + '</div>';
     // --- la bulle (texte qui s'écrit) + rythme + musique ---
     const plaque = E ? (qui === 'B' ? b.nom : qui != null && EQ[qui] ? (qui === 0 ? 'Vous' : nomF(EQ[qui])) : E.type === 'phase' ? 'Phase ' + evs[0].n : E.type === 'init' ? 'Initiative' : 'La Fosse') : 'À vous';
-    h += '<div class="ctrl-f"><button class="btn mini vit-f" data-f-vitesse>' + LIB_V[vitesseF] + '</button><button class="btn mini' + (Musique.voulue() ? '' : ' off') + '" data-f-mus aria-label="Couper ou remettre la musique">♫ Musique</button></div>'
-      + '<div class="dialogue-f" data-f-suite><span class="plaque' + (qui === 'B' ? ' ko' : '') + '">' + esc(plaque) + '</span><div class="texte">' + (E ? '' : esc(C.fin ? '' : C.texteAnnonce())) + '</div>'
+    h += '<div class="dialogue-f" data-f-suite>' + BTN_VIT() + '<span class="plaque' + (qui === 'B' ? ' ko' : '') + '">' + esc(plaque) + '</span><div class="texte">' + (E ? '' : esc(C.fin ? '' : C.texteAnnonce())) + '</div>'
       + (E ? '<div class="suite-f" hidden>▸ toucher pour continuer</div>' : '') + (cs ? '<div class="conseil"><i>ᛟ</i>' + esc(cs.txt) + '</div>' : '') + '</div>';
     // --- vos actions (seulement à votre tour) ---
     if (C.attente && !E && !C.fin) {
@@ -1714,11 +1717,17 @@
         h += '<div class="f-actions">' + Object.keys(ACT_F).map(k => '<button class="f-act' + (cs && cs.a.type === k ? ' conseil' : '') + '" data-fa="' + k + '"' + (dispo[k] ? '' : ' disabled') + '><b>' + ACT_F[k][0] + '</b><small>' + (k === 'special' && !moi.spe ? 'se recharge sur un 6 au d6' : k === 'soigner' && !dispo.soigner ? 'aucun soin restant' : detailF(k, moi, C)) + '</small>' + (cs && cs.a.type === k ? '<span class="badge-c">conseillé</span>' : '') + '</button>').join('')
           + rageF(C, cs) + '<button class="f-act ordre large centre" data-fo' + (C.ordreDonne ? ' disabled' : '') + '><b>Ordre</b><small>' + (C.ordreDonne ? 'ordre donné pour ce tour' : 'les allié·es peuvent préférer leur stratégie') + '</small></button></div>'; }
     }
-    // --- historique (fermé à chaque action) ---
-    h += '<details class="journal-f"><summary>Historique</summary>' + C.log.slice(-40).map(l => '<div class="journal-l' + (/^— /.test(l) ? ' t' : '') + '">' + esc(l) + '</div>').join('') + '</details>';
     return '<article class="pane defi-pane fosse combat' + (x5 ? ' rapide' : '') + '">' + h + '</article>';
   }
   function rageF(C, cs) { const s = C.f.soins.find(x => x.type === 'frappe'); if (!s) return ''; const n = C.charges[s.id] || 0; return '<button class="f-act rage large centre' + (cs && cs.a.type === 'rage' ? ' conseil' : '') + '" data-fa="rage"' + (n ? '' : ' disabled') + '><b>Frappe de Rage · ' + n + '</b><small>' + (n ? 'si elle touche : +' + s.de + ' dégâts, et autant de PV pour vous' : 'épuisée pour ce combat') + '</small></button>'; }
+  // mêmes boutons que l'Expédition, posés sur la scène (♫, Carnet) ; la vitesse est sur le bord de la bulle
+  const BTNS_SCENE = () => '<div class="btns-scene"><button class="carnet mus' + (Musique.voulue() && S.son ? '' : ' off') + '" data-f-mus aria-label="Couper ou remettre la musique">♫</button><button class="carnet" data-f-carnet>Carnet</button></div>';
+  const BTN_VIT = () => '<button class="vit-f" data-f-vitesse aria-label="Vitesse du récit">' + LIB_V[vitesseF] + '</button>';
+  // Carnet du combat : tout ce qui a DÉJÀ été raconté (le moteur a de l'avance sur la scène : la suite n'est jamais montrée)
+  function carnetCombat() {
+    const C = fosse.c, E = fosse.etape, av = fosse.file.filter(e => e.txt).length + (E && !(E.fini && E.page >= E.pages.length - 1) ? E.lignes.length : 0);
+    ouvrirHistorique(fosse.arene ? 'Carnet du duel' : 'Carnet du combat', C.log.slice(0, Math.max(0, C.log.length - av)));
+  }
   // clics du combat
   function clicCombat(e) {
     const C = fosse && fosse.c; if (!C) return false;
@@ -1726,7 +1735,8 @@
     if (e.target.closest('[data-f-vitesse]')) { vitesseF = VITESSES[(VITESSES.indexOf(vitesseF) + 1) % VITESSES.length]; try { localStorage.setItem(CHANNEL.lsk('fosse-vitesse'), vitesseF); } catch (er) {}
       const bt = e.target.closest('[data-f-vitesse]'); bt.textContent = LIB_V[vitesseF]; document.querySelector('.fosse.combat').classList.toggle('rapide', vitesseF === 'x5');
       if (fosse.etape && fosse.etape.fini) { clearTimeout(fosse.tAuto); finTexte(); } return true; }
-    if (e.target.closest('[data-f-mus]')) { Musique.basculer(); e.target.closest('[data-f-mus]').classList.toggle('off', !Musique.voulue()); return true; }
+    if (e.target.closest('[data-f-mus]')) { if (!S.son) { S.son = true; sauver(); majTete(); Musique.voulue() ? Musique.jouer() : Musique.basculer(); } else Musique.basculer(); e.target.closest('[data-f-mus]').classList.toggle('off', !Musique.voulue()); return true; }
+    if (e.target.closest('[data-f-carnet]')) { carnetCombat(); return true; }
     if (fosse.etape) { if (!e.target.closest('button,a,details')) toucherScene(); return true; }   // n'importe où : 1er toucher = tout le texte, 2e = la suite
     if (fosse.arene) return clicArene(e);
     if (!C.attente) return !!e.target.closest('.fosse.combat');
@@ -1903,20 +1913,18 @@
       + '<div class="pv-moi">' + barre(moi.pv, moi.pvMax) + '<small>Vous ' + pips(moi) + ' · ' + moi.pv + '/' + moi.pvMax + ' PV</small>' + etatsHtml(moi) + '</div>'
       + (init ? '<div class="debut-ban"><b>Manche ' + manche + '</b><div class="jets">' + init.slice().sort((x, y) => y.total - x.total).map(j => '<span class="' + (j.k === 0 ? 'moi' : 'boss') + '"><em>' + j.total + '</em>' + esc(j.k === 0 ? 'Vous' : nomF(adv)) + '<small>d20 ' + j.d + (j.bonus ? ' + ' + j.bonus : '') + '</small></span>').join('') + '</div></div>' : '')
       + (phaseEv ? '<div class="phase-ban"><b>Manche ' + phaseEv.n + '</b><span>' + phaseEv.score[0] + ' – ' + phaseEv.score[1] + '</span><small>La foule retient son souffle.</small></div>' : '')
-      + '</div></div>';
+      + BTNS_SCENE() + '</div></div>';
     const carte = j => '<div class="carte-f' + (j.joueur ? ' moi' : '') + (qui === j.i ? ' agit' : '') + (coups[j.i] ? ' touche' : '') + (soins[j.i] ? ' soigne' : '') + '">' + banHtml(j.app, 'ban-c') + '<b>' + esc(j.joueur ? 'Vous' : nomF(j)) + '</b>' + (j.app && j.app.t ? '<em class="titre-c">' + esc(j.app.t) + '</em>' : '')
       + barre(j.pv, j.pvMax) + '<small>' + j.pv + '/' + j.pvMax + ' PV · manches ' + j.manches + '</small><span class="etats"><i class="spe' + (j.spe ? ' pret' : '') + '" title="attaque spéciale">✦</i>' + (j.garde ? '<i class="bouclier" title="en garde">⛉</i>' : '') + '<i class="fio" title="élixir">' + j.potion + '</i></span>' + fl(j.i) + '</div>';
     h += '<div class="equipe-f duo">' + carte(moi) + carte(adv) + '</div>';
     const plaque = E ? (qui === 1 ? nomF(adv) : qui === 0 ? 'Vous' : E.type === 'phase' ? 'Manche ' + evs[0].n : E.type === 'init' ? 'Initiative' : 'L’Arène') : 'À vous';
-    h += '<div class="ctrl-f"><button class="btn mini vit-f" data-f-vitesse>' + LIB_V[vitesseF] + '</button><button class="btn mini' + (Musique.voulue() ? '' : ' off') + '" data-f-mus aria-label="Couper ou remettre la musique">♫ Musique</button></div>'
-      + '<div class="dialogue-f" data-f-suite><span class="plaque' + (qui === 1 ? ' ko' : '') + '">' + esc(plaque) + '</span><div class="texte">' + (E || C.fin ? '' : (C.observable() ? 'À vous. Vous pouvez d’abord observer votre adversaire.' : 'À vous.')) + '</div>' + (E ? '<div class="suite-f" hidden>▸ toucher pour continuer</div>' : '') + '</div>';
+    h += '<div class="dialogue-f" data-f-suite>' + BTN_VIT() + '<span class="plaque' + (qui === 1 ? ' ko' : '') + '">' + esc(plaque) + '</span><div class="texte">' + (E || C.fin ? '' : (C.observable() ? 'À vous. Vous pouvez d’abord observer votre adversaire.' : 'À vous.')) + '</div>' + (E ? '<div class="suite-f" hidden>▸ toucher pour continuer</div>' : '') + '</div>';
     if (C.attente && !E && !C.fin) {
       if (fosse.obs) h += obsHtml();
       else { const ok = { attaquer: true, garde: true, special: moi.spe, potion: C.possible(moi, 'potion') };
         h += '<div class="f-actions">' + Object.keys(ACT_A).map(k => '<button class="f-act" data-aa="' + k + '"' + (ok[k] ? '' : ' disabled') + '><b>' + ACT_A[k][0] + '</b><small>' + (k === 'special' && !moi.spe ? 'se recharge sur un 6 au d6' : k === 'potion' && !moi.potion ? 'déjà bu' : k === 'potion' && moi.pv >= moi.pvMax ? 'PV au maximum' : detailA(k, moi, C)) + '</small></button>').join('')
           + '<button class="f-act ordre large centre obs-b" data-a-obs' + (C.observable() ? '' : ' disabled') + '><b>Observer l’adversaire</b><small>' + (C.lu ? 'déjà observé ce tour' : C.observable() ? 'action gratuite · lisez son prochain coup et parez-le' : 'action gratuite · un tour sur deux') + (C.echecs >= 1 ? ' · risque de perdre son tour ' + Math.min(60, 15 * C.echecs) + ' %' : '') + '</small></button></div>'; }
     }
-    h += '<details class="journal-f"><summary>Historique</summary>' + C.log.slice(-40).map(l => '<div class="journal-l">' + esc(l) + '</div>').join('') + '</details>';
     return '<article class="pane defi-pane fosse combat arene' + (x5 ? ' rapide' : '') + '">' + h + '</article>';
   }
   // ---- OBSERVER : le pictogramme du coup adverse dans un anneau qui se resserre ; toucher la bonne parade (zone dorée = contre) ----

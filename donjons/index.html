@@ -68,7 +68,7 @@ header.top{position:relative;z-index:2;padding:12px 0 6px}
 .chip i{width:18px;height:18px;display:inline-block}
 .son{width:32px;height:32px;border-radius:50%;border:1px solid var(--bd);background:var(--glass);display:grid;place-items:center;font-size:14px;color:var(--dim)}
 [hidden]{display:none!important}
-nav.pastilles{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:12px}
+nav.pastilles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:12px}
 .pastille{display:flex;align-items:center;justify-content:center;gap:7px;padding:8px 14px;border-radius:10px;background:var(--glass);border:1px solid var(--bd);color:var(--dim);font:600 12px Inter;letter-spacing:.08em;text-transform:uppercase;transition:var(--t)}
 .pastille i{width:16px;height:16px;display:inline-block}
 .pastille:hover{color:var(--tx);border-color:rgba(168,85,247,.4);background:rgba(168,85,247,.1)}
@@ -87,7 +87,8 @@ nav.pastilles{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-to
 #e-mage.consult [data-act]{opacity:.55;cursor:not-allowed}
 @media(prefers-reduced-motion:reduce){.pastille.retour::before{animation:none;opacity:.9}}
 html.perf-lite .pastille.retour::before{animation:none;opacity:.9}
-@media(max-width:480px){.pastille{flex-direction:column;gap:3px;padding:7px 2px;font-size:9.5px;letter-spacing:.04em}.pastille i{width:18px;height:18px}}
+@media(max-width:680px){.pastille{flex-direction:column;gap:3px;padding:7px 2px;font-size:9.5px;letter-spacing:.04em}.pastille i{width:18px;height:18px}}
+@media(max-width:359px){.pastille{font-size:8px;letter-spacing:0}.arene-vn .btns-scene{top:40px;gap:3px}.btns-scene .carnet{min-height:26px;padding:3px 9px}}
 
 /* ---------- Écrans et panneaux ---------- */
 .ecran{display:none;padding-top:12px} .ecran.on{display:block;animation:entre .3s ease both}
@@ -670,7 +671,9 @@ html.perf-lite .fosse-cr.agit,html.perf-lite .fosse-cr.touche,html.perf-lite .ca
 .debut-ban .jets span:nth-child(2){animation-delay:.25s}.debut-ban .jets span:nth-child(3){animation-delay:.5s}.debut-ban .jets span:nth-child(4){animation-delay:.75s}
 .debut-ban .jets em{font:900 20px Cinzel,serif;font-style:normal;color:var(--or2)} .debut-ban .jets small{font-size:9.5px;color:var(--dim)} .debut-ban .jets .boss{border-color:rgba(239,68,68,.6)} .debut-ban .jets .boss em{color:#fca5a5} .debut-ban .jets .moi{border-color:rgba(232,176,74,.6)}
 @keyframes banniere2{from{opacity:0}} @keyframes jetIn{from{opacity:0;transform:translateY(8px) scale(.9)}}
-.ctrl-f{display:flex;justify-content:space-between;gap:6px;margin:10px 0 0} .ctrl-f .btn.off{opacity:.45;text-decoration:line-through}
+.btns-scene{position:absolute;right:8px;top:48px;z-index:3;display:flex;gap:6px} .btns-scene .carnet{position:static}
+.arene-vn .btns-scene{flex-direction:column;align-items:flex-end}
+.vit-f{position:absolute;top:-14px;right:12px;min-height:27px;padding:3px 12px;border-radius:99px;font:700 11px Inter;color:var(--or2);background:#10131f;border:1px solid rgba(232,176,74,.5)} .vit-f::after{content:"";position:absolute;inset:-9px -4px} .vit-f:hover{border-color:var(--or)}
 .dialogue-f{cursor:pointer} .dialogue-f .texte{white-space:pre-line} .suite-f{margin-top:6px;text-align:right;font:700 10px Inter;letter-spacing:.12em;text-transform:uppercase;color:var(--or2);animation:lum 1.6s ease-in-out infinite}
 .f-act.centre{align-items:center;text-align:center}
 .flottant{font-size:26px;animation-duration:1.8s} .carte-f .flottant{font-size:20px;top:-6px} @keyframes flotte{0%{opacity:0;transform:translate(-50%,8px) scale(.8)}15%{opacity:1;transform:translate(-50%,0) scale(1.15)}30%{transform:translate(-50%,-4px) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-30px)}}
@@ -699,8 +702,9 @@ div.soin-l{background:rgba(255,255,255,.02);border-color:var(--bd)}
 .d6{width:96px;height:96px} .de.lance:not(.fini) .d6{animation:d6roule .9s ease-out} @keyframes d6roule{0%{transform:translateY(-40px) rotate(-200deg)}60%{transform:translateY(6px) rotate(20deg)}100%{transform:none}}
 /* Fosse : bulle de hauteur fixe (3 lignes), bouton de vitesse à largeur fixe, bannière de phase qui reste (manuel), filtre H */
 .dialogue-f .texte{height:calc(1.55em * 3);overflow:hidden;line-height:1.55;font-size:13.5px} .dialogue-f .texte b{color:#fde68a} .dialogue-f .texte em{color:var(--dim)}
-.ctrl-f .btn{flex:0 0 150px;width:150px;text-align:center}
+
 .phase-ban{animation:banniereIn .6s ease both} @keyframes banniereIn{from{opacity:0;transform:scale(1.08)}}
+.rar-filtres .cd-filtre{display:inline-flex;align-items:center;gap:4px;color:var(--dim)} .rar-filtres .cd-filtre.on{color:#7dd3fc;border-color:rgba(125,211,252,.65);background:rgba(56,189,248,.14)}
 .h-filtre{border-color:rgba(232,176,74,.45)!important;color:var(--or2)!important} .h-filtre.on{background:rgba(232,176,74,.18)!important} .h-filtre.sans{text-decoration:line-through}
 /* Fosse : bulle de hauteur constante (la ligne « toucher pour continuer » et le conseil sont DANS la hauteur), compteur d'entrées, bulles barrées */
 .dialogue-f{padding-bottom:30px} .dialogue-f .suite-f{position:absolute;right:14px;bottom:8px;margin:0}
@@ -734,7 +738,7 @@ div.soin-l{background:rgba(255,255,255,.02);border-color:var(--bd)}
 .app-chev{position:absolute;right:8px;top:6px;font-style:normal;color:var(--dim);font-size:13px}
 .app-ic{display:grid;place-items:center;width:46px;height:46px} .app-ic svg{width:100%;height:100%;display:block} .app-ic.t-ban{width:36px;height:50px} .app-ic.t-titre{width:52px;height:34px}
 .app-vide{font-size:20px;color:var(--dim)}
-.ligne-obj.app-l{display:flex}
+.ligne-obj.app-l,.ligne-obj.equipe{display:flex}
 .app-l .app-ic{flex:0 0 46px} .app-l.verrou{opacity:.55;filter:saturate(.35)} .app-l.verrou svg{opacity:.8}
 .app-l .n span svg{width:11px;height:11px;vertical-align:-1px}
 .tag-pvp{margin-left:auto;font:700 8.5px Cinzel,serif;letter-spacing:1px;padding:2px 6px;border-radius:6px;border:1px solid rgba(248,113,113,.5);color:#fca5a5;font-style:normal}

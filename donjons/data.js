@@ -24,7 +24,7 @@
   const debutSemaine = t => ANCRE + Math.floor((t - ANCRE) / SEMAINE) * SEMAINE;
   const PRIX = { fragment: 150, tp: 50, fiole: 15, appeau: 150 };
   const REPAR = { C: 4, PC: 6, R: 10, TR: 18, L: 30, A: 50 };   // PO par objet pour accélérer la recharge (÷2 ; ÷3 = ×1,8)
-  const RECHARGE_MS = 24 * 3600e3, ESSAIS_ENTRAINEMENT = 3, SETS_MAX = 8;
+  const RECHARGE_MS = 20 * 3600e3, ESSAIS_ENTRAINEMENT = 3, SETS_MAX = 8;
 
   const jourCle = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };   // date LOCALE AAAA-MM-JJ
   function vide(now) {
