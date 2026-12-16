@@ -94,6 +94,20 @@
   const equipDe = (eq, besace, nb) => { const e = { besace: (besace || []).map(id => byId[id]).filter(Boolean), exemplaires: nb || null }; SL.forEach(k => { e[k] = eq[k] ? byId[eq[k]] : null; }); return e; };
   const equip = () => enTuto ? equipDe(PRET.eq, PRET.besace) : equipDe(S.eq, S.besace);
   const fiche = () => enTuto ? M.fiche(equip(), PRET.rang, PRET.ecole) : M.fiche(equip(), S.rang, S.ecole || null, S.ecole2 || null);
+  // FICHES PUBLIÉES (défense d'Arène, Registre) : jamais plus que la règle. eqLegal retire les objets dormants ; vraie() corrige la fiche d'un autre
+  // joueur publiée par une ancienne version (plus de 3 objets harmonisés) : équipement et Puissance ramenés à ce qui compte vraiment.
+  const eqLegal = (eq, dort) => { const o = Object.assign({}, eq); (dort || []).forEach(s => { delete o[s]; }); return o; };
+  // 3 OBJETS HARMONISÉS AU MAXIMUM : refusé dès l'équipement (choisirObjet) ; un ancien équipement enregistré hors règle est allégé en étant porté
+  const estH = id => !!byId[id] && byId[id].harmonisation !== false, nbH = eq => SL.filter(k => eq[k] && estH(eq[k])).length;
+  function alleger(E) {
+    const d = M.dormants ? M.dormants(equipDe(E.eq || {}, [])) : []; if (!d.length) return 0; E.eq = eqLegal(E.eq, d);
+    setTimeout(() => toastCmd(d.length + ' objet' + (d.length > 1 ? 's' : '') + ' en trop retiré' + (d.length > 1 ? 's' : '') + ' du Mage : 3 objets harmonisés au maximum, les plus forts sont gardés.'), 600); return d.length;
+  }
+  function vraie(x) {
+    if (!x || !x.eq) return x; const f = M.fiche(equipDe(x.eq, x.besace || []), x.rang || 1, x.ecole || null, x.ecole2 || null); if (!f.dormants || !f.dormants.length) return x;
+    const p = window.DjFosse.puissance(f), g = x.grav && window.DjArene ? window.DjArene.puissanceArene(p, x.grav) : p;
+    return Object.assign({}, x, { eq: eqLegal(x.eq, f.dormants), p: Math.min(x.p || 0, g) });
+  }
   const objetsEquipes = () => { const e = equip(); return SL.map(k => e[k]).filter(Boolean).concat(e.besace); };
   // EXEMPLAIRES : un objet ne se PORTE qu'une fois, mais s'il est possédé en N copies, une copie épuisée (Île Maudite, 24 h) est remplacée par une
   // copie encore chargée : l'objet reste utilisable tant qu'il reste au moins une copie chargée. L'inventaire du Coffre fait foi (copies recyclées).
@@ -604,7 +618,7 @@
     const E = etat(); if (!E || enTuto) { curseurSet = cat; return; } E.pano = E.pano || {}; const act = E.cat || 'donjon';
     if (cat === act) { curseurSet = cat; return; }
     E.pano[act] = { eq: Object.assign({}, E.eq), besace: E.besace.slice() };
-    const p = E.pano[cat]; if (p) { E.eq = Object.assign({}, p.eq); E.besace = (p.besace || []).slice(); E.lk = {}; }
+    const p = E.pano[cat]; if (p) { E.eq = Object.assign({}, p.eq); E.besace = (p.besace || []).slice(); E.lk = {}; alleger(E); }
     E.cat = cat; curseurSet = cat; sauver();
   }
   const chipsCat = cats => '<div class="chips-cat">' + CAT_SET.map(([k, l]) => '<button data-cat="' + k + '" class="' + (cats.includes(k) ? 'on' : '') + '" aria-pressed="' + cats.includes(k) + '">' + l + '</button>').join('') + '</div>';
@@ -707,8 +721,11 @@
     const besace = k[0] === 'b' && k.length === 2, slot = besace ? 'besace' : k;
     const liste = collection().filter(o => M.emplacements(o).includes(slot)).map(o => { const a = M.apport(o, slot); return { o, a, score: a.atq * 2 + a.def * 2 + a.jds * 1.5 + a.pv * .5 + o.quete.traits.length * .3 }; }).sort((x, y) => y.score - x.score || RORD[x.o.rarete] - RORD[y.o.rarete]);
     const actuel = besace ? S.besace[+k[1]] : S.eq[k]; let q = '', rars = new Set(), hf = 0;   // raretés cumulables ; H : 0 tous · 1 harmonisés seuls · 2 sans harmonisés
+    // ce que porterait le Mage avec cet objet ici ; tropH : ce serait le 4e objet harmonisé → refusé
+    const avec = id => { const eq = Object.assign({}, S.eq); SL.forEach(s => { if (eq[s] === id) delete eq[s]; }); if (!besace) { eq[k] = id; if (k === 'main' && byId[id].quete.slot === 'deux_mains') delete eq.main_g; if (k === 'main_g' && eq.main && byId[eq.main].quete.slot === 'deux_mains') delete eq.main; } return eq; };
+    const tropH = id => !besace && estH(id) && nbH(avec(id)) > M.MAX_HARMO;
     ouvrir(NOM_SLOT(k) + ' · ' + liste.length + ' objet(s)', '<div class="champ"><input class="recherche" id="f-rech" placeholder="Rechercher un objet ou un trait…"><button class="btn slot-aide-b" data-slot-aide aria-label="Ce que donne cet emplacement" title="Ce que donne cet emplacement">' + ICO_AIDE + '</button></div><div class="slot-aide" id="slot-aide" hidden>' + AIDE_SLOT[slot] + '</div><div class="rar-filtres" id="f-rar">' + ['', 'C', 'PC', 'R', 'TR', 'L', 'A'].map(r => '<button data-rar="' + r + '"' + (r ? ' style="--rc:' + RC[r] + '"' : '') + ' class="' + (r === '' ? 'on' : '') + '">' + (r || 'Toutes') + '</button>').join('') + '<button data-hf class="h-filtre">H</button></div>'
-      + (actuel ? '<button class="btn mini dng" data-retirer="1" style="margin-bottom:8px">Retirer l’objet équipé</button>' : '') + '<div id="f-liste"></div>', {
+      + (actuel ? '<button class="btn mini dng" data-retirer="1" style="margin-bottom:8px">Retirer l’objet équipé</button>' : '') + '<p class="f-harmo' + (nbH(S.eq) >= M.MAX_HARMO ? ' plein' : '') + '"' + (besace ? ' hidden' : '') + '>Objets harmonisés (H) portés : <b>' + nbH(S.eq) + ' / ' + M.MAX_HARMO + '</b>' + (nbH(S.eq) >= M.MAX_HARMO ? ' · retirez-en un pour en porter un autre' : '') + '</p><div id="f-liste"></div>', {
       input: e => { if (e.target.id === 'f-rech') { q = e.target.value.toLowerCase(); rendreListe(); } },
       click: e => {
         const r = e.target.closest('[data-rar]'); if (r) { const v = r.dataset.rar; if (!v) rars.clear(); else rars.has(v) ? rars.delete(v) : rars.add(v);
@@ -717,6 +734,7 @@
         const hb = e.target.closest('[data-hf]'); if (hb) { hf = (hf + 1) % 3; hb.className = 'h-filtre' + (hf ? ' on' : '') + (hf === 2 ? ' sans' : ''); hb.textContent = hf === 1 ? 'H seuls' : hf === 2 ? 'sans H' : 'H'; rendreListe(); return; }
         if (e.target.closest('[data-retirer]')) { if (besace) S.besace.splice(+k[1], 1); else delete S.eq[k]; }
         else { const b = e.target.closest('[data-obj]'); if (!b) return; const id = b.dataset.obj;
+          if (tropH(id)) { Son.echec(); toastCmd('3 objets harmonisés au maximum : retirez-en un d’abord (' + SL.filter(s => S.eq[s] && estH(S.eq[s])).map(s => NOM_SLOT(s)).join(', ') + ').'); return; }
           SL.forEach(s => { if (S.eq[s] === id) delete S.eq[s]; }); S.besace = S.besace.filter(x => x !== id);   // RÈGLE : un objet ne se porte qu'une fois (jamais le même anneau à deux doigts) : on le déplace
           if (besace) { S.besace[+k[1]] = id; S.besace = S.besace.filter(Boolean).slice(0, 3); } else { S.eq[k] = id; if (k === 'main' && byId[id].quete.slot === 'deux_mains') delete S.eq.main_g; if (k === 'main_g' && S.eq.main && byId[S.eq.main].quete.slot === 'deux_mains') delete S.eq.main; } }
         sauver(); fermer(); rMage();
@@ -724,7 +742,7 @@
     function rendreListe() {
       $('f-liste').innerHTML = liste.filter(x => (!rars.size || rars.has(x.o.rarete)) && (!hf || (hf === 1) === (x.o.harmonisation !== false)) && (!q || x.o.nom.toLowerCase().includes(q) || x.o.quete.traits.map(T).join(' ').includes(q))).slice(0, 80).map(x => { const o = x.o, b = []; ['pv', 'atq', 'def', 'jds'].forEach(s => { if (x.a[s]) b.push((x.a[s] > 0 ? '+' : '') + x.a[s] + ' ' + s.toUpperCase()); }); if (x.a.de) b.push(x.a.de); const cd = recharge(o.id);
         const ailleurs = o.id !== actuel ? porteOu(o.id) : null;
-        return '<button class="ligne-obj' + (o.id === actuel ? ' equipe' : '') + (ailleurs ? ' ailleurs' : '') + '" data-obj="' + o.id + '" style="--rc:' + RC[o.rarete] + '"><span class="lo-img">' + img(o) + (o.harmonisation !== false ? '<span class="h">H</span>' : '') + '</span><span class="n"><b style="color:var(--rc)">' + esc(o.nom) + '</b>' + (ailleurs ? '<span class="lo-porte">déjà porté : ' + esc(ailleurs) + ' (il y sera retiré)</span>' : '') + '<span>' + (nbPossede(o.id) > 1 ? '×' + nbPossede(o.id) + ' · ' : '') + o.rarete + (o.harmonisation !== false ? ' · à harmoniser' : '') + (o.quete.traits.length ? ' · ' + o.quete.traits.map(T).join(', ') : '') + (etatRecharge(o.id) ? ' · ' + etatRecharge(o.id) : '') + '</span></span><span class="gain">' + (b.map(t => '<span>' + t + '</span>').join('') || '—') + '</span></button>'; }).join('') || '<p class="dim sm">Aucun objet.</p>';
+        return '<button class="ligne-obj' + (o.id === actuel ? ' equipe' : '') + (ailleurs ? ' ailleurs' : '') + (tropH(o.id) ? ' trop-h' : '') + '"' + (tropH(o.id) ? ' aria-disabled="true"' : '') + ' data-obj="' + o.id + '" style="--rc:' + RC[o.rarete] + '"><span class="lo-img">' + img(o) + (o.harmonisation !== false ? '<span class="h">H</span>' : '') + '</span><span class="n"><b style="color:var(--rc)">' + esc(o.nom) + '</b>' + (tropH(o.id) ? '<span class="lo-porte">refusé : 3 objets harmonisés déjà portés</span>' : ailleurs ? '<span class="lo-porte">déjà porté : ' + esc(ailleurs) + ' (il y sera retiré)</span>' : '') + '<span>' + (nbPossede(o.id) > 1 ? '×' + nbPossede(o.id) + ' · ' : '') + o.rarete + (o.harmonisation !== false ? ' · à harmoniser' : '') + (o.quete.traits.length ? ' · ' + o.quete.traits.map(T).join(', ') : '') + (etatRecharge(o.id) ? ' · ' + etatRecharge(o.id) : '') + '</span></span><span class="gain">' + (b.map(t => '<span>' + t + '</span>').join('') || '—') + '</span></button>'; }).join('') || '<p class="dim sm">Aucun objet.</p>';
     }
     rendreListe();
   }
@@ -752,7 +770,7 @@
       click: e => {
         const ct = e.target.closest('[data-cat]'); if (ct) { const c = catsDe(s).slice(), k = ct.dataset.cat, j = c.indexOf(k); if (j >= 0 && c.length > 1) c.splice(j, 1); else if (j < 0) c.push(k); s.cat = c; sauver();
           document.querySelectorAll('.chips-cat button').forEach(b => { const on = c.includes(b.dataset.cat); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); rMage(); return; }
-        if (e.target.closest('[data-equiper]')) { S.eq = Object.assign({}, s.eq); S.besace = s.besace.slice(); S.lk = {}; sauver(); fermer(); rMage(); }
+        if (e.target.closest('[data-equiper]')) { const E = { eq: Object.assign({}, s.eq) }; alleger(E); S.eq = E.eq; S.besace = s.besace.slice(); S.lk = {}; sauver(); fermer(); rMage(); }
         if (e.target.closest('[data-suppr]')) confirmer('Supprimer « ' + s.nom + ' »', 'Supprimer cet équipement enregistré ? Vos objets ne sont pas touchés.', 'Supprimer', () => { S.sets.splice(i, 1); sauver(); rMage(); }, true);
       } });
   }
@@ -1130,6 +1148,7 @@
     // L'INVENTAIRE FAIT FOI (contrôle à chaque ouverture) : un objet ne se porte qu'une fois ; s'il reste plus de copies « en recharge » que de
     // copies possédées (recyclage au Coffre entre-temps), on garde les fins les plus TARDIVES (jamais de recharge effacée par un recyclage)
     const vu = new Set(); SL.forEach(k => { const id = E.eq[k]; if (id && vu.has(id)) delete E.eq[k]; else if (id) vu.add(id); }); E.besace = E.besace.filter(id => !vu.has(id) && vu.add(id));
+    if (!enTuto && alleger(E)) setTimeout(() => DjCloud.modifie(), 0);
     Object.keys(E.cd).forEach(id => { const n = ext.nb[id] || 0; if (!n) delete E.cd[id]; else if (E.cd[id].length > n) E.cd[id] = E.cd[id].slice(0, n); });
   }
   // AFFICHAGE IMMÉDIAT : la dernière lecture (rang, école, objets possédés, fragments) est gardée sur l'appareil, par compte ;
@@ -1591,7 +1610,10 @@
   // fiche de défense : publiée à chaque visite (le sommet de Puissance d'Arène est gardé, voir DjArene.majDefense)
   async function majJoute() {
     if (!monUid() || !AE().style) return;
-    const A = AE(), cur = ficheJoueur(), r = AR.majDefense(A, { p: pArene(), eq: cur.eq, besace: cur.besace, grav: Object.assign({}, A.ars.g) }, Date.now()), d = A.def;
+    const A = AE(), cur = ficheJoueur();
+    // défense gardée par une ancienne version avec plus de 3 objets harmonisés : ramenée à la règle (équipement, Puissance et sommet)
+    if (A.def) { const v = vraie({ eq: A.def.eq || {}, besace: A.def.besace || [], grav: A.def.grav || {}, p: A.def.p, rang: ext.rang, ecole: ext.ecole, ecole2: ext.ecole2 }); A.def.eq = v.eq; A.def.p = v.p; if (v.p < (A.pic || 0) * AR.MARGE_DEF) A.pic = v.p; }
+    const r = AR.majDefense(A, { p: pArene(), eq: cur.eq, besace: cur.besace, grav: Object.assign({}, A.ars.g) }, Date.now()), d = A.def;
     const o = { nom: String(cur.nom).slice(0, 40), ecole: cur.ecole || '', ecole2: cur.ecole2 || '', rang: cur.rang || 1, eq: d.eq, besace: d.besace, grav: d.grav || {}, p: d.p, t: AR.tranche(d.p), cote: A.cote, style: A.style, saison: saisonA(), vu: Date.now(), v: A.st.v, dv: A.st.dv, dd: A.st.dd };
     if (cur.app) o.app = cur.app;
     if (A.palm.length) o.palm = A.palm.slice(-12).map(x => ({ s: x.s, l: x.l }));
@@ -1611,7 +1633,7 @@
       }
       let L = (await AR.listeJoutes(s, t)).filter(x => x.uid !== monUid());
       if (L.length < 6) { const tous = (await AR.listeJoutes(s, null)).filter(x => x.uid !== monUid() && !L.some(y => y.uid === x.uid)); L = L.concat(tous); }   // peu de mages : tout le monde, trié par écart de tranche (DjArene.trier)
-      are.liste = L; are.err = false;
+      are.liste = L.map(vraie); are.err = false;
     } catch (e) { are.err = true; console.warn('[arene] chargement', e && (e.code || e.message)); }
     finally { are.enCours = false; if (defisSel === 'arene' && !fosse) rDefis(); }
   }
@@ -1660,7 +1682,7 @@
         const b = ev.target.closest('[data-payer]'); if (b && !b.disabled) { fermer(); lancerDuel(x, b.dataset.payer); } } });
   }
   function lancerDuel(x, pay) {
-    const A = AE(), now = Date.now(), jour = DJ.jourCle(now), t = trancheMoi(), e = AR.entree(A, jour, t, etat().po, etat().ins || 0); if (!e.ok) return;
+    const A = AE(), now = Date.now(), jour = DJ.jourCle(now), t = trancheMoi(), e = AR.entree(A, jour, t, etat().po, etat().ins || 0); if (!e.ok || fiche().erreurs.length) return;
     if (pay === 'po') { if (etat().po < e.po) return; etat().po -= e.po; } else { if ((etat().ins || 0) < e.ins) return; etat().ins -= e.ins; }
     const battu = AR.dispo(A, x.uid, jour, now).battu; AR.journee(A, jour).n++;
     DJ.stat(etat(), 'arene.entree'); DJ.stat(etat(), 'arene.paye.' + pay, pay === 'po' ? e.po : e.ins); sauver();
@@ -1837,7 +1859,7 @@
       return { nom: fp.nom, f: FO.voile(RG.ficheDe(f0, demot), plaf), trait: fp.trait || [...f0.traits][0] || null, pj: true, uid: fp.uid, fp, demot, app: fp.app || null }; }
     const m = FO.pnj(n, a.pnj); m.f = FO.voile(m.f, plaf); return m;
   }
-  function ficheJoueur() { const f = fiche(); return { nom: ext.pseudo || 'Mage', ecole: ext.ecole, ecole2: ext.ecole2, rang: ext.rang, eq: Object.assign({}, S.eq), besace: S.besace.slice(), p: FO.puissance(f), app: apPub() }; }
+  function ficheJoueur() { const f = fiche(); return { nom: ext.pseudo || 'Mage', ecole: ext.ecole, ecole2: ext.ecole2, rang: ext.rang, eq: eqLegal(S.eq, f.dormants), besace: S.besace.slice(), p: FO.puissance(f), app: apPub() }; }
   // à chaque visite : lire sa fiche, compter ses engagements (paiement : 1 fragment par jour engagé, puis quelques PO), se « remotiver »
   async function chargerRegistre() {
     if (!RG || reg.enCours || !monUid() || !window.getDocs) return; reg.enCours = true;
@@ -1885,7 +1907,7 @@
   // RECRUTER UN COMPAGNON : mages des joueurs (Registre, gratuit) + étudiants de l'Académie (PO payées à l'ENTRÉE du combat), filtres + recherche
   async function ouvrirRegistre(slot) {
     ouvrir('Recruter un compagnon', '<p class="dim">Ouverture du Registre de la Tour…</p>', { ephemere: true });
-    let err = false; try { if (!reg.liste || Date.now() - reg.lu > 60e3) { reg.liste = await RG.liste(semF()); reg.lu = Date.now(); } } catch (e) { err = true; reg.liste = reg.liste || []; }
+    let err = false; try { if (!reg.liste || Date.now() - reg.lu > 60e3) { reg.liste = (await RG.liste(semF())).map(vraie); reg.lu = Date.now(); } } catch (e) { err = true; reg.liste = reg.liste || []; }
     const autre = fosseAllies[1 - slot], pris = autre && autre.fp ? autre.fp.uid : null, pnjPris = autre && autre.pnj != null ? autre.pnj : -1, now = Date.now(), fav = new Set(S.favoris || []), N = FO.NIVEAUX[fosseNiv];
     const mages = RG.trier(reg.liste.filter(m => m.uid !== monUid() && m.uid !== pris), S.favoris, N.conseil, now);
     const etudiants = [0, 1, 2, 3, 4, 5].filter(k => k !== pnjPris).map(k => Object.assign(FO.pnj(fosseNiv, k), { k }));
@@ -1927,7 +1949,7 @@
       + '<div id="lv-inspect" hidden>' + objs.map(o => '<div class="eq-ligne" style="--rc:' + RC[o.rarete] + '">' + img(o) + '<span class="n"><b>' + esc(o.nom) + '</b><span>' + o.rarete + (o.quete.traits.length ? ' · ' + o.quete.traits.map(T).join(', ') : '') + '</span></span></div>').join('') + '</div>'
       + '<p class="dim sm" style="margin:8px 0 0">Retournez le Livret pour ses Joutes à l’Arène.</p>';
     const verso = tete('Joutes de l’Académie') + (ap && ap.dc ? '<div class="lv-de"><i>' + G.D20(ap.dc) + '</i><span>dé de duel</span></div>' : '') + '<div id="lv-joutes"><p class="dim sm">Lecture des Joutes…</p></div>';
-    if (AR && fp.uid) setTimeout(() => AR.lireJoute(fp.uid).then(j => { const el = $('lv-joutes'); if (!el) return;
+    if (AR && fp.uid) setTimeout(() => AR.lireJoute(fp.uid).then(vraie).then(j => { const el = $('lv-joutes'); if (!el) return;
       if (!j || j.saison !== saisonA()) { el.innerHTML = '<p class="dim" style="line-height:1.6">Pas encore inscrit aux Joutes cette saison.</p>' + (j && Array.isArray(j.palm) && j.palm.length ? '<div class="sceaux">' + j.palm.map(x => sceau(Math.max(0, Math.min(3, +x.l || 0)), String(x.s || ''))).join('') + '</div>' : ''); return; }
       const l = AR.LIGUES[AR.ligue(j.cote || 0)], A = opt.moi ? AE() : null;
       el.innerHTML = '<div class="lv-ligue" style="--lg:' + l.c + '"><b>' + (j.cote || 0) + '</b><span>cote · ligue ' + l.nom + '</span></div><div class="antre-stats"><div><b>' + (A ? A.st.v : '—') + '</b><small>victoires</small></div><div><b>' + (j.dv || 0) + '</b><small>défenses tenues</small></div><div><b>' + (j.p || 0) + '</b><small>Puissance d’Arène</small></div><div><b>' + esc(AR.TRANCHES[AR.tranche(j.p || 0)].nom) + '</b><small>tranche</small></div></div>'

@@ -48,26 +48,40 @@
     return r;
   }
 
+  // OBJETS DORMANTS : ce qui dépasse la règle ne compte JAMAIS, ni chez soi ni sur une fiche publiée (défense d'Arène, Registre) :
+  // main gauche avec une arme à deux mains, et objets harmonisés au-delà de 3 (seuls les 3 plus forts comptent). Renvoie les emplacements à ignorer.
+  function dormants(equip) {
+    const out = [], vus = new Set(), H = [];
+    SLOTS.forEach((s, i) => { const o = equip[s]; if (!o) return;
+      if (s === 'main_g' && equip.main && equip.main.quete && equip.main.quete.slot === 'deux_mains') { out.push(s); return; }
+      if (vus.has(o.id)) return; vus.add(o.id);
+      if (harmo(o)) H.push({ s, i, v: score(apport(o, s)) + ((o.quete && o.quete.traits) || []).length * 0.3 }); });
+    if (H.length > MAX_HARMO) H.sort((a, b) => b.v - a.v || a.i - b.i).slice(MAX_HARMO).forEach(x => out.push(x.s));
+    return out;
+  }
+
   // Fiche complète : equip = { main: obj, main_g: obj, …, besace: [obj, obj, obj] } ; rang 0-9 ; ecole 'div'…
   function fiche(equip, rang, ecole, ecole2) {   // ecole2 (v2.a3.68) : seconde école du Grimoire, +2 aux épreuves de son école (la spécialité, elle, donne l'avantage)
     const f = Object.assign({}, BASE, { de: '1d4', traits: new Set(), harmo: 0, rang: rang || 0, ecole: ecole || null, ecole2: (ecole2 && ecole2 !== ecole) ? ecole2 : null, erreurs: [], soins: [] });
     const vus = {};   // Donjons réels : equip.exemplaires = { id: copies possédées } → un objet peut être porté autant de fois qu'on en possède
     const tous = SLOTS.map(s => [s, equip[s]]).filter(x => x[1]).concat((equip.besace || []).filter(Boolean).map(o => ['besace', o]));
     if (equip.main && equip.main.quete && equip.main.quete.slot === 'deux_mains' && equip.main_g) f.erreurs.push('arme à deux mains : main gauche indisponible');
+    const dort = f.dormants = dormants(equip);
     tous.forEach(([s, o]) => {
       vus[o.id] = (vus[o.id] || 0) + 1; const max = (equip.exemplaires && equip.exemplaires[o.id]) || 1;
       if (vus[o.id] > max) { f.erreurs.push(o.nom + (max > 1 ? ' : vous n’en possédez que ' + max : ' équipé deux fois')); return; }
-      if (harmo(o) && s !== 'besace') f.harmo++;
+      if (harmo(o) && s !== 'besace' && !(s === 'main_g' && equip.main && equip.main.quete && equip.main.quete.slot === 'deux_mains')) f.harmo++;
+      if (dort.includes(s)) return;   // objet dormant : aucun bonus, aucun trait
       const a = apport(o, s);
       f.pv += a.pv; f.atq += a.atq; f.def += a.def; f.jds += a.jds; if (a.de) f.de = a.de;
       ((o.quete && o.quete.traits) || []).forEach(t => f.traits.add(t));
       if (s === 'besace' && (o.effets || []).some(e => e.k === 'soin')) f.soins.push(o);
     });
-    if (f.harmo > MAX_HARMO) f.erreurs.push('trop d\'objets harmonisés (' + f.harmo + '/' + MAX_HARMO + ')');
+    if (f.harmo > MAX_HARMO) f.erreurs.push('trop d\'objets harmonisés (' + f.harmo + '/' + MAX_HARMO + ') : seuls les ' + MAX_HARMO + ' plus forts comptent');
     if ((equip.besace || []).filter(Boolean).length > BESACE) f.erreurs.push('besace : 3 places');
     f.jds += Math.ceil((rang || 0) / 2);
     f.pvMax = f.pv;
-    f.etatsSrc = root.QuetesEtats ? root.QuetesEtats.sources(equip) : [];   // états que ses armes peuvent infliger (etats.js)
+    f.etatsSrc = root.QuetesEtats ? root.QuetesEtats.sources(dort.length ? Object.assign({}, equip, Object.fromEntries(dort.map(s => [s, null]))) : equip) : [];   // états que ses armes peuvent infliger (etats.js)
     return f;
   }
 
@@ -128,6 +142,6 @@
     return [...s.values()];
   }
 
-  root.QuetesMoteur = { PUISS, DES, BASE, MAX_HARMO, BESACE, SLOTS, emplacements, apport, fiche, lancer, d20, test, proba, deMoyen, plusUnDe, equiperAuMieux, collection, TAUX, FORCE };
+  root.QuetesMoteur = { PUISS, DES, BASE, MAX_HARMO, BESACE, SLOTS, emplacements, apport, dormants, fiche, lancer, d20, test, proba, deMoyen, plusUnDe, equiperAuMieux, collection, TAUX, FORCE };
   if (typeof module !== 'undefined') module.exports = root.QuetesMoteur;
 })(typeof window !== 'undefined' ? window : globalThis);
