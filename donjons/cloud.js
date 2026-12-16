@@ -55,5 +55,5 @@
     document.addEventListener('visibilitychange', () => { if (document.hidden && sale) enregistrer(true); });
     addEventListener('pagehide', () => { if (sale) enregistrer(true); });
   }
-  root.DjCloud = { demarrer, charger, modifie, enregistrer, etat: () => D, pret: () => pret };
+  root.DjCloud = { demarrer, charger, modifie, enregistrer, etat: () => D, pret: () => pret, uid: () => uid };
 })(typeof window !== 'undefined' ? window : globalThis);

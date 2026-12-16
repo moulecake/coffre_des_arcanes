@@ -298,6 +298,7 @@
   function majTitreSaison() { const t = $('titre-saison'), on = ecran === 'expedition' && !partie && !enTuto && S.titreExp === 'tete'; t.innerHTML = on ? bandeauSaison('tete') : ''; t.hidden = !on; }
   function rExpedition() {
     if (!charge) return;   // avant le chargement des vraies données : message « Chargement… »
+    if (!partie && !enTuto && !tutoA) reprendrePartie();
     majTitreSaison();
     if (partie) { $('avant').hidden = true; $('partie').hidden = false; rPartie(); return; }
     if (!enTuto && etat().cat && etat().cat !== 'donjon') changerCat('donjon');
@@ -367,13 +368,39 @@
     return { onRencontre: (c, a) => { const x = b(c), nouveau = a && !x.a; x.r++; if (a) { x.a = 1; albinosEnAttente.push({ cid: c, nouveau }); } }, onVictoire: c => { b(c).v++; cmdEv('vaincre', 1); const bc = BE.parId[c]; if (bc) cmdEv('famille', 1, { famille: bc.famille }); } };
   }
   function nouvellePartie(donjon, opts) { partie = new D.Partie(fiche(), opts.rng || Math.random, donjon, opts); partie.immortel = S.pvInf; partie._lu = 0; partie._journal = []; ui = { texteFini: false }; }
+  // ----- EXPÉDITION EN COURS gardée sur l'appareil : un rechargement (geste, mise à jour, application fermée) ramène exactement au même endroit -----
+  // { uid, id, n, p (photo), ui, alb } ; écrite dans le même souffle que l'état du joueur après chaque action, effacée quand le bilan est versé.
+  // id + n : si le jeu est ouvert deux fois, seule la version la plus récente continue (jamais de butin versé deux fois, ni de jet rejoué).
+  const CLE_PARTIE = () => CHANNEL.lsk('coffre-donjons-partie');
+  const lirePartie = () => { try { const x = JSON.parse(localStorage.getItem(CLE_PARTIE()) || 'null'); return x && x.uid && x.uid === DjCloud.uid() ? x : null; } catch (e) { return null; } };
+  function garderPartie(uiApres) {
+    const p = partie; if (!p || !p._id || p._verse) return;
+    try { localStorage.setItem(CLE_PARTIE(), JSON.stringify({ uid: p._uid, id: p._id, n: (p._n || 0) + 1, p: p.photo(), ui: uiApres || ui, alb: albinosEnAttente })); p._n = (p._n || 0) + 1; p._garde = true; }
+    catch (e) { p._garde = false; }   // stockage plein ou refusé : on joue comme avant, sans filet
+  }
+  const oublierPartie = () => { try { localStorage.removeItem(CLE_PARTIE()); } catch (e) {} };
+  function reprendrePartie() {
+    const x = lirePartie(); if (!x) return false;
+    try { const p = D.Partie.reprendre(x.p, crochets()); p._id = x.id; p._uid = x.uid; p._n = x.n; p._garde = true; partie = p; ui = x.ui || { texteFini: false };
+      albinosEnAttente.length = 0; (x.alb || []).forEach(a => albinosEnAttente.push(a)); dialogue(p.salle() || p.d.salles[p.d.salles.length - 1]);   // essai d'affichage : une photo illisible ne doit jamais bloquer la page
+      toastCmd('Expédition reprise là où vous en étiez'); if (!ui.resultat) setTimeout(montrerAlbinos, 400); return true; }
+    catch (e) { console.warn('[donjons] reprise', e); if (partie && partie._verse) return true; partie = null; ui = {}; oublierPartie(); toastCmd('L’expédition en cours n’a pas pu être reprise'); return false; }
+  }
+  // avant chaque action : cette page a-t-elle bien la dernière version de l'expédition ?
+  function partieAJour() {
+    const p = partie; if (!p || !p._garde || p._verse) return true;
+    const x = lirePartie(); if (x && x.id === p._id && x.n === p._n) return true;
+    partie = null; ui = {}; if (!x) toastCmd('Cette expédition a été terminée dans une autre fenêtre'); rExpedition(); return false;
+  }
   function partir() {
+    if (lirePartie()) { rExpedition(); return; }   // une expédition attend déjà : on la reprend
     if (blocage()) return;
     if (S.mode === 'entrainement') S.essais = S.essais + 1; if (S.mode === 'quotidien') { S.quotidienFait = true; if (window.DjDefis) DjDefis.noterJour(etat().defis, Date.now(), 'quotidien'); } DJ.stat(etat(), 'sortie.' + S.mode);
     const inf = S.mode === 'infini';
     const opts = Object.assign(inf ? { tp: S.tp, fioles: S.fioles } : {}, crochets(), { appeau: S.appeauArme, albinosForce: S.albinosForce });
     if (S.appeauArme) { S.appeauArme = null; S.appeaux = Math.max(0, S.appeaux - 1); } if (MJ.albinos) { MJ.albinos = false; mjSave(); }
-    nouvellePartie(donjonDuMode(), opts); sauver(); rExpedition(); window.scrollTo(0, 0); montrerAlbinos();
+    nouvellePartie(donjonDuMode(), opts); partie._uid = DjCloud.uid(); partie._id = partie._uid ? Date.now().toString(36) + Math.random().toString(36).slice(2, 7) : ''; partie._equip = objetsEquipes().map(o => o.id);
+    sauver(); prendreLignes(); garderPartie(); rExpedition(); window.scrollTo(0, 0); montrerAlbinos();
   }
   const prendreLignes = () => { const n = partie.log.slice(partie._lu); partie._lu = partie.log.length; partie._journal = partie._journal.concat(n).slice(-600); return n; };
   const illusion = () => partie && (partie.d.mode === 'entrainement' || partie.d.mode === 'tuto');
@@ -455,7 +482,7 @@
     return '';
   }
   function bilan() {
-    const p = partie; if (!p._verse) { p._verse = verser(); if (p.d.mode !== 'tuto') DJ.stat(etat(), 'fin.' + p.d.mode + '.' + p.fin); noterDefis(p); sauver(); envoyerAntre(); }
+    const p = partie; if (!p._verse) { p._verse = verser(); if (p.d.mode !== 'tuto') DJ.stat(etat(), 'fin.' + p.d.mode + '.' + p.fin); noterDefis(p); sauver(); if (p._id) oublierPartie(); envoyerAntre(); }
     const v = p._verse, cl = p.fin === 'echec' ? 'ko' : p.fin === 'reussite' ? 'ok' : 'or';
     return '<span class="plaque' + (cl === 'ko' ? ' ko' : '') + '">Fin de l’expédition</span><div class="bilan"><div class="res ' + cl + '">' + { reussite: 'Réussite', partielle: 'Réussite partielle', echec: 'Échec', retour: 'Retour' }[p.fin] + '</div><p>' + v.txt + '</p>'
       + (p.butins.length ? '<ul class="butins">' + p.butins.map(b => '<li>' + esc(b) + '</li>').join('') + '</ul>' : '') + motProf()
@@ -468,7 +495,7 @@
     if (p.d.infini) {
       const e = p.etagesFinis(), rap = p.poRapportes(); DJ.gagnerPO(etat(), rap); if (rap) cmdEv('butin', rap); cmdEv('etage', e);
       S.tp = Math.max(0, S.tp - (p.tpDepart - p.tp)); S.fioles = Math.max(0, S.fioles - Math.max(0, p.fiolesDepart - p.potions));
-      DJ.mettreEnRecharge(etat(), objetsEquipes().map(o => o.id), Date.now()); if (e > S.record) S.record = e; DJ.stat(etat(), 'etages', e);   // recharge 24 h : Île Maudite SEULEMENT
+      DJ.mettreEnRecharge(etat(), p._equip || objetsEquipes().map(o => o.id), Date.now()); if (e > S.record) S.record = e; DJ.stat(etat(), 'etages', e);   // recharge 24 h : Île Maudite SEULEMENT
       return { txt: (p.fin === 'retour' ? 'Rentré sain et sauf : <b>' + rap + ' PO</b> rapportés.' : p.po ? 'Ramené, réanimé et soigné : taxe de résurrection −' + Math.round(p.taxe * 100) + ' % → <b>' + rap + ' PO</b> sur ' + p.po + '.' : 'Ramené, réanimé et soigné. Vous n’aviez pas encore de butin à perdre.') + '<br><span class="dim sm">' + e + ' étage(s) terminé(s) · équipement en recharge 24 h</span>' };
     }
     DJ.gagnerFragments(etat(), g); if (p.d.mode === 'quotidien' && p.fin === 'reussite') cmdEv('quotidiens', 1); if (!g) return { txt: '<span class="dim">Aucun fragment' + (p.d.mode === 'entrainement' ? ' : à l’entraînement, seule la victoire sur le gardien rapporte.' : '.') + '</span>' };
@@ -540,6 +567,7 @@
   });
   const STATS_DE = { n: 0, deux: 0, brut: 0, v: Array(21).fill(0), b: Array(21).fill(0) };   // jets du Mage vus à l'écran (session)
   function jouer(b) {
+    if (!partieAJour()) return;
     const p = partie, n0 = p.log.length, pv0 = p.pv, po0 = p.po, s0 = ui.salleAffichee && ui.resultat ? ui.salleAffichee : p.salle(), i0 = p.i;
     let act = b.dataset.act, cJet = null;
     if (b.dataset.choix != null) { const c = s0.choix[+b.dataset.choix]; cJet = c; const r = p.choisirScene(+b.dataset.choix); if (r && r.refuse) p.dire(r.refuse); act = 'choix'; }
@@ -549,7 +577,7 @@
       case 'passer': p.passerFouille(); break;
       case 'tp': p.utiliserTP(); break;
       case 'pied': p.remonter(); break;
-      case 'suite': ui = { texteFini: false }; rPartie(); montrerAlbinos(); tutoEvent('suite'); return;
+      case 'suite': ui = { texteFini: false }; garderPartie(); rPartie(); montrerAlbinos(); tutoEvent('suite'); return;
       case 'musique': if (!S.son) { S.son = true; sauver(); majTete(); if (!Musique.voulue()) Musique.basculer(true); } else Musique.basculer(true); b.classList.toggle('off', !Musique.voulue()); MusiqueExp.suivre(); return;
       case 'carnet': ouvrirHistorique('Carnet de l’expédition'); return;
       case 'historique': ouvrirHistorique('Historique de l’expédition'); return;
@@ -567,13 +595,14 @@
     let msgs = lignes.filter(l => !/d20 |^— Tour/.test(l)).slice(0, 6);
     if (illusion()) msgs = msgs.map(l => /Vous vous effondrez/.test(l) ? 'Vous vous effondrez… puis tout se brouille : l’illusion se dissipe.' : l);
     if (act === 'attaquer' || act === 'soin' || (act === 'fuir' && !changeSalle)) { Son.coup(); const cr = $('creature'); if (cr) { cr.classList.remove('touche'); void cr.offsetWidth; cr.classList.add('touche'); } }
-    const appliquer = () => {
-      if (changeSalle && !(act === 'fouiller' && p.special)) ui = { texteFini: true, salleAffichee: s0, resultat: { plaque: s0.titre, texte: act === 'choix' ? s0.texte : '', ko: de ? !de.ok : p.pv < pv0, boss: !!(s0.gardien || s0.mimic) && s0.type === 'combat',
-        jet: (cJet ? cJet.t + (de ? ' · ' : '') : '') + (de ? de.ligne.replace(/^.*? — /, '').replace(' (truqué)', '') : ''), verdict: de ? de.verdict : '', cl: de ? de.cl : 'or', msgs, effets } };
-      else ui = { texteFini: true, tour: msgs.join(' ') || ' ' };
-      if (ui.resultat && !ui.resultat.texte) ui.resultat.texte = msgs.shift() || '';
-      sauver(); rPartie(); tutoEvent(act);
-    };
+    let fin;   // ce que l'écran montrera après le dé
+    if (changeSalle && !(act === 'fouiller' && p.special)) fin = { texteFini: true, salleAffichee: s0, resultat: { plaque: s0.titre, texte: act === 'choix' ? s0.texte : '', ko: de ? !de.ok : p.pv < pv0, boss: !!(s0.gardien || s0.mimic) && s0.type === 'combat',
+      jet: (cJet ? cJet.t + (de ? ' · ' : '') : '') + (de ? de.ligne.replace(/^.*? — /, '').replace(' (truqué)', '') : ''), verdict: de ? de.verdict : '', cl: de ? de.cl : 'or', msgs, effets } };
+    else fin = { texteFini: true, tour: msgs.join(' ') || ' ' };
+    if (fin.resultat && !fin.resultat.texte) fin.resultat.texte = msgs.shift() || '';
+    // gardé tout de suite, AVANT l'animation du dé : le résultat est acquis, recharger la page ne permet pas de rejouer le jet
+    prendreLignes(); DjCloud.modifie(); garderPartie(fin);
+    const appliquer = () => { ui = fin; sauver(); rPartie(); tutoEvent(act); };
     if (de) lancerDe(de, appliquer); else appliquer();
   }
 
@@ -2133,6 +2162,7 @@
       try {
         const r = await DjCloud.charger(u);
         if (!r.ok) { charge = false; synchro(false); horsLigne('Compte de test à créer', 'Ouvrez d’abord le Coffre de la version de test pour créer votre compte de test, puis revenez.'); return; }
+        if (partie && partie._uid && partie._uid !== u.uid) { partie = null; ui = {}; }   // autre compte : jamais l'expédition du précédent
         lireExt(r); garderExt(u.uid); const dejaAffiche = charge; charge = true; synchro(false); envoyerAntre(); setTimeout(chargerRegistre, 400); setTimeout(lireResetPTU, 600); majBoutonMJ();
         if (!dejaAffiche || !partie) aller(ecran); else majTete();   // en pleine sortie : on ne redessine pas la scène, seulement l'en-tête
         if (!S.tutoFait && !enTuto && !partie && !tutoA) setTimeout(() => { if (!S.tutoFait && !enTuto && !partie && !tutoA) lancerTuto(); }, 500);

@@ -407,6 +407,22 @@
     if (this.fin === 'echec') { if (!this.taxe) this.taxe = 0.5 + 0.25 * this.rng(); return Math.round(this.po * (1 - this.taxe)); }
     return this.po;
   };
+  // PHOTO d'une partie en cours (JSON) : un rechargement de la page ne fait rien perdre. Le hasard n'est pas dans la photo : elle est prise APRÈS
+  // chaque action, le résultat d'un jet est donc acquis (recharger ne permet pas de le rejouer). reprendre() recrée une partie identique.
+  const ensembles = (k, v) => v instanceof Set ? { _set: Array.from(v) } : typeof v === 'function' ? undefined : v;
+  const rendreEns = (k, v) => v && typeof v === 'object' && Array.isArray(v._set) ? new Set(v._set) : v;
+  Partie.prototype.photo = function () {
+    const o = Object.assign({}, this, { rng: undefined, opts: undefined, log: [], _lu: 0 });   // le journal affiché est dans _journal (app.js)
+    o.d = Object.assign({}, this.d, { rng: undefined, pool: undefined, salles: this.d.salles.map((s, j) => j < this.i ? 0 : s) });   // salles passées : inutiles
+    return JSON.stringify(o, ensembles);
+  };
+  Partie.reprendre = function (txt, opts) {
+    const o = JSON.parse(txt, rendreEns), p = Object.create(Partie.prototype); Object.assign(p, o);
+    if (!p.f || !(p.f.traits instanceof Set) || !(p.utilises instanceof Set) || !p.d || !Array.isArray(p.d.salles) || (!p.fin && !p.salle())) throw new Error('photo illisible');
+    p.rng = (opts && opts.rng) || Math.random; p.opts = opts || {};
+    if (p.d.infini) { p.d.rng = Math.random; p.d.pool = ILE.filter(x => x.type !== 'combat'); }
+    return p;
+  };
   Partie.prototype.recompense = function () {
     const R = this.d.recompense;
     if (this.fin === 'echec') return this.gardienAtteint ? R.gardienAtteint : 0;

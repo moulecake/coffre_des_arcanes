@@ -34,6 +34,8 @@
   --tx:#e2e8f0;--dim:#7c8aa0;--dim2:#4b5567;--vio:#a855f7;--cy:#22d3ee;--or:#e8b04a;--or2:#f5d98a;--ok:#34d399;--ko:#f87171;--rad:16px;--t:.22s cubic-bezier(.4,0,.2,1)}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html{background:var(--bg)}
+/* en pleine expédition ou en combat : tirer l'écran vers le bas ne recharge plus la page */
+html:has(#partie:not([hidden])),html:has(.fosse-vn){overscroll-behavior-y:contain}
 /* ---------- Ascenseurs au thème (fini le gris Windows) : fil d'or fin, rail invisible ---------- */
 ::-webkit-scrollbar{width:9px;height:9px} ::-webkit-scrollbar-track{background:transparent}
 ::-webkit-scrollbar-thumb{border-radius:99px;border:3px solid transparent;background:linear-gradient(180deg,rgba(245,217,138,.55),rgba(168,85,247,.45)) padding-box}
@@ -152,6 +154,9 @@ nav.pastilles{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-to
 @keyframes touche{25%{transform:translateX(-46%) rotate(-4deg)}50%{transform:translateX(-54%) rotate(3deg)}}
 .ennemi-barre{position:absolute;left:50%;transform:translateX(-50%);bottom:5%;width:46%;z-index:3;text-align:center;font:700 11px Inter;text-shadow:0 1px 3px #000}
 .ennemi-barre .barre i{background:linear-gradient(90deg,#7f1d1d,#ef4444)}
+/* le cadre de texte mord de 26 px sur la scène : PV du monstre et monstre au-dessus, jamais cachés (téléphone) */
+#partie .ennemi-barre{bottom:43px} #partie .creature{bottom:max(14%,70px)}
+@media(max-width:560px){#partie .creature{width:25%} #partie .ennemi-barre{width:33%}}
 .dialogue{position:relative;margin:-26px 10px 10px;z-index:4;background:linear-gradient(180deg,rgba(18,22,38,.97),rgba(10,13,24,.98));border:1px solid rgba(232,176,74,.35);border-radius:14px;padding:16px 14px 12px;box-shadow:0 -10px 30px rgba(0,0,0,.45)}
 .plaque{position:absolute;top:-13px;left:14px;padding:3px 12px;border-radius:8px;font:900 11px Cinzel,serif;letter-spacing:.1em;color:#1a1206;background:linear-gradient(180deg,#f7d58a,#d39a32)}
 .plaque.ko{background:linear-gradient(180deg,#fca5a5,#dc2626);color:#1a0606}
