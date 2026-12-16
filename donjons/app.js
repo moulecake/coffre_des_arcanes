@@ -1469,45 +1469,20 @@
     let t3 = 0; const ferme = () => { clearTimeout(t3); el.classList.remove('on'); deFin = null; suite && suite(); };
     deFin = () => { if (!fini) fin(); else ferme(); }; Son.lancer(false); setTimeout(fin, REDUIT ? 0 : 900);
   }
-  // ---- MUSIQUE de combat 8 bits (Web Audio, boucle parfaite, générée ici : aucun fichier) + jingles ----
+  // ---- MUSIQUE de combat (donjons/musique.js : thèmes « fosse » et « arene », version moderne ou Originel 8 bits selon le réglage du Coffre) + jingles ----
   const Musique = (function () {
-    let ac = null, gain = null, minuteur = 0, pas = 0, prochain = 0, on = false;
-    const N = n => 440 * Math.pow(2, (n - 69) / 12); let SEIZE = 60 / 128 / 4;   // 128 BPM, puis 140 (phase 2) et 156 (phase 3)
-    // deux pistes (64 doubles-croches = 4 mesures, enchaînées sans couture) : basse (triangle), mélodie (carré), arpèges
-    const PISTES = {
-      // la Fosse : la mineur, sombre et rampant
-      fosse: { bpm: [128, 140, 156], kick: 8, arp: [0, 3, 7],
-        basse: [45, 45, 57, 45, 41, 41, 53, 41, 43, 43, 55, 43, 40, 40, 52, 44],
-        melo: [69, 0, 72, 0, 76, 0, 74, 72, 71, 0, 72, 0, 69, 0, 0, 0, 65, 0, 69, 0, 72, 0, 71, 69, 67, 0, 71, 0, 74, 0, 0, 0, 67, 0, 71, 0, 74, 0, 72, 71, 69, 0, 67, 0, 64, 0, 0, 0, 64, 0, 68, 0, 71, 0, 76, 0, 74, 0, 72, 0, 71, 0, 68, 0] },
-      // l'Arène (2026-12-10) : ré mineur héroïque, fanfare de joute, grosse caisse à chaque temps, basse en croches qui galope ; plus rapide à chaque manche
-      arene: { bpm: [138, 150, 164], kick: 4, arp: [0, 7, 12], galop: true,
-        basse: [38, 38, 50, 38, 36, 36, 48, 36, 34, 34, 46, 34, 37, 37, 49, 40],
-        melo: [62, 0, 62, 65, 69, 0, 67, 65, 64, 0, 65, 0, 62, 0, 0, 0, 60, 0, 60, 64, 67, 0, 65, 64, 62, 0, 64, 0, 60, 0, 0, 0, 58, 0, 62, 65, 70, 0, 69, 67, 65, 0, 67, 0, 69, 0, 70, 0, 73, 0, 0, 0, 69, 0, 70, 0, 73, 0, 76, 0, 74, 0, 73, 0] }
-    };
-    let piste = PISTES.fosse;
+    let ac = null, gain = null, M = null, minuteur = 0, cle = 'fosse', phase = 1;
+    const N = n => 440 * Math.pow(2, (n - 69) / 12);
     const note = (t, f, d, type, v) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0008, t + d); o.connect(g); g.connect(gain); o.start(t); o.stop(t + d + 0.02); };
-    const bruit = (t, v) => { const b = ac.createBuffer(1, ac.sampleRate * 0.04, ac.sampleRate), x = b.getChannelData(0); for (let i = 0; i < x.length; i++) x[i] = Math.random() * 2 - 1; const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = b; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.04); s.connect(g); g.connect(gain); s.start(t); };
-    function planifier() {
-      while (prochain < ac.currentTime + 0.12) {
-        const k = pas % 64, mes = Math.floor(k / 16);
-        const P = piste, ba = P.basse[mes * 4 + Math.floor((k % 16) / 4)];
-        if (k % 4 === 0) note(prochain, N(ba), SEIZE * (P.galop ? 1.7 : 3.6), 'triangle', 0.22);
-        if (P.galop && k % 4 === 2) note(prochain, N(ba + 12), SEIZE * 1.5, 'triangle', 0.16);   // croche à l'octave : le galop
-        if (P.melo[k]) note(prochain, N(P.melo[k]), SEIZE * 1.8, 'square', 0.05);
-        if (k % 2 === 1) note(prochain, N((P.melo[k - 1] || P.melo[k - 3] || 69) - 12 + P.arp[(k >> 1) % 3]), SEIZE * 0.8, 'square', 0.018);
-        if (k % 4 === 2) bruit(prochain, 0.05); if (P.galop && k % 8 === 4) bruit(prochain, 0.09);   // caisse claire appuyée sur les temps 2 et 4
-        if (k % P.kick === 0) note(prochain, 90, 0.08, 'sine', 0.25);
-        prochain += SEIZE; pas++;
-      }
-    }
     const voulue = () => { try { return localStorage.getItem(CHANNEL.lsk('fosse-musique')) !== '0'; } catch (e) { return true; } };
+    document.addEventListener('visibilitychange', () => { if (ac && M) document.hidden ? ac.suspend() : ac.resume(); });   // application en arrière-plan : silence
     return {
       voulue, basculer(muet) { try { localStorage.setItem(CHANNEL.lsk('fosse-musique'), voulue() ? '0' : '1'); } catch (e) {} if (muet) return; voulue() ? this.jouer() : this.arreter(); },
-      tempo(phase) { SEIZE = 60 / (piste.bpm[(phase || 1) - 1] || piste.bpm[0]) / 4; },
-      piste(k) { piste = PISTES[k] || PISTES.fosse; },
-      jouer() { if (on || !S.son || !voulue()) return; try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { return; }
-        gain = ac.createGain(); gain.gain.value = 0.44; gain.connect(ac.destination); on = true; pas = 0; prochain = ac.currentTime + 0.05; planifier(); minuteur = setInterval(planifier, 40); },
-      arreter() { if (!on) return; on = false; clearInterval(minuteur); try { gain.gain.setTargetAtTime(0, ac.currentTime, 0.15); } catch (e) {} },
+      tempo(p) { phase = p || 1; if (M) M.niveau(phase, ac.currentTime); },
+      piste(k) { cle = k; },
+      jouer() { if (M || !S.son || !voulue() || !window.DjMusique) return; try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { return; }
+        const s = ac.createGain(); s.gain.value = 0.5; s.connect(ac.destination); const m = M = DjMusique.jouable(ac, cle, s); m.niveau(phase, ac.currentTime); m.caler(ac.currentTime + 0.05); m.planifier(ac.currentTime + 0.35); minuteur = setInterval(() => m.planifier(ac.currentTime + 0.35), 60); },
+      arreter() { if (!M) return; clearInterval(minuteur); try { M.couper(ac.currentTime); } catch (e) {} M = null; },
       jingle(vic) { if (!S.son) return; try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; } const g0 = ac.createGain(); g0.gain.value = 0.5; g0.connect(ac.destination); const keep = gain; gain = g0;
         const t = ac.currentTime + 0.05, L = vic ? [[69, 0], [73, .12], [76, .24], [81, .36], [76, .52], [81, .64]] : [[69, 0], [68, .2], [67, .4], [63, .62]];
         L.forEach(([n, d], i) => note(t + d, N(n), i === L.length - 1 ? 0.9 : 0.22, 'square', 0.07)); L.forEach(([n, d]) => note(t + d, N(n - 24), 0.3, 'triangle', 0.2)); gain = keep; }
@@ -1525,7 +1500,7 @@
       try {
         if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); sortie = ac.createGain(); sortie.gain.value = 0.5; sortie.connect(ac.destination); }
         if (ac.state === 'suspended') ac.resume();
-        if (!M) { const m = M = DjMusique.creer(ac, 'ombres', sortie); m.caler(ac.currentTime + 0.1); minuteur = setInterval(() => { if (!veut()) { couper(); return; } m.planifier(ac.currentTime + 0.35); }, 60); }
+        if (!M) { const m = M = DjMusique.jouable(ac, 'ombres', sortie); m.caler(ac.currentTime + 0.1); minuteur = setInterval(() => { if (!veut()) { couper(); return; } m.planifier(ac.currentTime + 0.35); }, 60); }
         M.niveau(auBoss() ? 2 : 1, ac.currentTime);
       } catch (e) { console.warn('[musique] expédition', e); couper(); }
     }
