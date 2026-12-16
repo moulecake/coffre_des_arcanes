@@ -376,7 +376,7 @@
   function garderPartie(uiApres) {
     const p = partie; if (!p || !p._id || p._verse) return;
     try { localStorage.setItem(CLE_PARTIE(), JSON.stringify({ uid: p._uid, id: p._id, n: (p._n || 0) + 1, p: p.photo(), ui: uiApres || ui, alb: albinosEnAttente })); p._n = (p._n || 0) + 1; p._garde = true; }
-    catch (e) { p._garde = false; }   // stockage plein ou refusé : on joue comme avant, sans filet
+    catch (e) { p._garde = false; oublierPartie(); }   // stockage plein ou refusé : on joue comme avant, sans filet (et sans vieille photo)
   }
   const oublierPartie = () => { try { localStorage.removeItem(CLE_PARTIE()); } catch (e) {} };
   function reprendrePartie() {
@@ -1250,6 +1250,9 @@
   function rDefis() {
     const el = $('defis-corps'); if (!el || !DF) return; if (!charge) { el.innerHTML = ''; return; }
     lireAntre(); envoyerAntre();
+    if (!fosse && !enTuto && !tutoA && lireCombat()) {   // un combat attend : on y retourne tout de suite (après la synchro)
+      if (!DjCloud.pret()) { el.innerHTML = '<article class="pane" style="text-align:center;padding:26px 18px"><h2 style="color:var(--or2)">Reprise du combat…</h2><p class="dim">Votre équipe vous attend.</p></article>'; return; }
+      if (reprendreCombat()) return; }
     const pane = defisSel === 'antre' ? paneAntre() : defisSel === 'fosse' && FO ? paneFosse() : defisSel === 'arene' && AR ? paneArene() : paneScelle(defisSel);   // AVANT les portes : la fin d'un combat met à jour l'étiquette de la Fosse
     // porte de l'Antre : elle perd sa couleur du haut vers le bas à mesure que le Fléau est blessé (voile « saturation », une seule transformation)
     const ea = etatA(antre.doc, antre.prec, Date.now(), ctxDefis()), pa = Math.floor(ea.pct * 100);
@@ -1342,7 +1345,7 @@
   // Entrée payée = Égide (aucune recharge d'objet). 3 entrées par jour (tous niveaux), gains dégressifs, puis entraînement gratuit sans récompense. Combat : fosse.js (DjFosse).
   // =====================================================================
   const FO = window.DjFosse;
-  let fosseNiv = 0, fosseAllies = [{ pnj: 0 }, { pnj: 1 }], fosse = null;   // allié = { pnj: k } (étudiant soudoyé) ou { fp } (mage d'un joueur, Registre)   // fosse = { c: Combat, n, prix, sous } pendant le combat (non sauvegardé : quitter = défaite)
+  let fosseNiv = 0, fosseAllies = [{ pnj: 0 }, { pnj: 1 }], fosse = null;   // allié = { pnj: k } (étudiant soudoyé) ou { fp } (mage d'un joueur, Registre)   // fosse = { c: Combat, n, prix, sous } pendant le combat (gardé sur l'appareil, voir garderCombat ; avant le 2026-12-16 : quitter = défaite)
   // entrée possible ? (testeurs du PTU : sans limite par jour, mais la Puissance minimale et le prix restent)
   const entreeF = (jour, n, p) => { const e = FO.entree(etat().defis, jour, n, p); return e.entrainement && mjVal('sansLimite') ? Object.assign({}, e, { entrainement: false, prix: FO.NIVEAUX[n].prix, rang: 0, test: true }) : e; };   // (2026-12-02 : plus d'entrées illimitées pour les testeurs, demande de l'utilisateur)
   const fosseJour = () => FO.journee(etat().defis, DJ.jourCle(Date.now()));
@@ -1404,8 +1407,8 @@
     ouvrir('Entrer dans la Fosse', '<div class="f-recap"><div class="fleau-portrait petit"><div class="halo"></div><div class="fleau-gly">' + portraitBoss(dj.id, '#f97316') + '</div></div><div><b>' + esc(cb.nom) + '</b><div class="infos" style="margin:4px 0 0">' + bulle(N.nom, 'or') + bulle('Phase 2 · ' + FO.MECA[dj.meca[1]].nom, '') + bulle('Phase 3 · ' + FO.MECA[dj.meca[2]].nom, '') + '</div></div></div>'
       + (fosseNiv === 0 ? '<ol class="etapes"><li><b>Chacun joue à son tour</b>, dans l’ordre d’initiative affiché sous la scène.</li><li><b>Vous ne jouez que votre mage</b> : attaquer, protéger, soigner ou attaque spéciale. En Novice, un <em>conseil</em> vous guide.</li><li><b>Vos alliés jouent seuls</b>, mais vous pouvez leur donner un <b>ordre</b> à chaque tour. Le boss change de phase à 66 % puis à 33 % de ses PV.</li></ol>' : '')
       + '<div class="infos">' + (e.entrainement ? bulle('Entraînement : une illusion de l’Académie, gratuite et sans récompense', 'vio') : bulle('Égide ' + e.prix + ' PO', 'vio', 'po', '#c4b5fd') + (coutPnj(fosseNiv) ? bulle('étudiants ' + coutPnj(fosseNiv) + ' PO', '', 'po', '#cbd5e1') : '') + (fosseAllies.some(a => a.fp) ? bulle('mages engagés : gratuit', 'ok') : '') + bulle('entrée ' + (e.rang + 1) + ' / ' + FO.ENTREES, e.rang ? 'ko' : '')) + (FO.ecart(fosseNiv, p) && fosseAllies.some(a => a.fp) && !e.entrainement ? bulle('écart : vos compagnons mages ne seront ni payés ni notés', 'ko') : '') + (e.test ? bulle('test illimité (PTU)', 'cy') : '') + '</div>'
-      + '<p class="dim sm">Le combat se joue d’une traite : quitter la page compte comme une défaite.</p><div class="mpied"><button class="btn" data-fermer>Annuler</button><button class="btn pri" data-oui>' + (e.entrainement ? 'S’entraîner' : 'Entrer · ' + cout + ' PO') + '</button></div>',
-      { click: ev => { if (!ev.target.closest('[data-oui]')) return; fermer();
+      + '<p class="dim sm">Un combat commencé se termine : si la page se ferme, vous le reprendrez là où il en était, sur cet appareil.</p><div class="mpied"><button class="btn" data-fermer>Annuler</button><button class="btn pri" data-oui>' + (e.entrainement ? 'S’entraîner' : 'Entrer · ' + cout + ' PO') + '</button></div>',
+      { click: ev => { if (!ev.target.closest('[data-oui]')) return; fermer(); if (lireCombat()) { rDefis(); return; }
       etat().po -= cout; FO.entrer(etat().defis, jour, fosseNiv, e.entrainement); if (!e.entrainement) { DF.noterJour(etat().defis, Date.now(), 'fosse'); DJ.stat(etat(), 'fosse.entree.' + FO.NIVEAUX[fosseNiv].k); DJ.stat(etat(), 'achat.fosse', cout); } else DJ.stat(etat(), 'fosse.entrainement'); sauver();
       const allies = fosseAllies.map(a => allieMembre(a, fosseNiv));
       const ecartF = FO.ecart(fosseNiv, p);
@@ -1425,10 +1428,39 @@
   // Le joueur joue toujours ses tours lui-même : seul le défilement accélère. En ×5, les animations lourdes sont coupées.
   const VITESSES = ['manuel', 'x1', 'x2', 'x5'], FACT = { manuel: 1, x1: 1, x2: 2, x5: 5 }, LIB_V = { manuel: '⏸ Manuel', x1: '▶ Auto ×1', x2: '▶▶ Auto ×2', x5: '▶▶▶ Auto ×5' };
   let vitesseF = (() => { try { const v = localStorage.getItem(CHANNEL.lsk('fosse-vitesse')); return VITESSES.includes(v) ? v : 'manuel'; } catch (e) { return 'manuel'; } })();
+  // ----- COMBAT EN COURS (Fosse ou Arène) gardé sur l'appareil, comme l'expédition : { uid, id, n, arene, jour, f (fosse sans le moteur), c (photo du moteur) } -----
+  // Écrit à CHAQUE bulle, avant de la montrer : le moteur a déjà tout tiré, recharger ne rejoue donc aucun jet et n'évite aucune défaite.
+  // Gardé jusqu'à « Sortir » (les notes aux compagnons restent possibles) ; verse = gains déjà versés, jamais deux fois.
+  const CLE_COMBAT = () => CHANNEL.lsk('coffre-donjons-combat');
+  const lireCombat = () => { try { const x = JSON.parse(localStorage.getItem(CLE_COMBAT()) || 'null'); return x && x.uid && x.uid === DjCloud.uid() ? x : null; } catch (e) { return null; } };
+  const oublierCombat = () => { try { localStorage.removeItem(CLE_COMBAT()); } catch (e) {} };
+  function garderCombat() {
+    const F = fosse; if (!F || !DjCloud.uid()) return; F.id = F.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 7); F.uid = F.uid || DjCloud.uid();
+    const f = Object.assign({}, F, { c: undefined, obs: undefined, etape: undefined, tAuto: undefined, sous: null, garde: undefined, reprise: undefined, observait: !!F.obs });
+    try { localStorage.setItem(CLE_COMBAT(), JSON.stringify({ uid: F.uid, id: F.id, n: (F.n_ || 0) + 1, f, c: M.photo(F.c) })); F.n_ = (F.n_ || 0) + 1; F.garde = true; }
+    catch (e) { F.garde = false; oublierCombat(); }
+  }
+  // un combat fini après minuit compte pour le jour où il se termine (sinon les entrées du jour repartiraient à zéro) ; jourReg = jour d'entrée (Registre)
+  function jourCombat() { const j = DJ.jourCle(Date.now()); if (fosse.jour !== j) { fosse.jourReg = fosse.jourReg || fosse.jour; fosse.jour = j; } }
+  function reprendreCombat() {
+    const x = lireCombat(); if (!x || !DjCloud.pret()) return false;
+    try {
+      if (x.f.verse && (x.f.jourReg || x.f.jour) !== DJ.jourCle(Date.now())) { oublierCombat(); return false; }   // déjà payé, écran de fin d'un autre jour
+      const C = M.rendre(x.c, x.f.arene ? AR.Duel : FO.Combat); if (!Array.isArray(x.f.file) || !(C.eq || C.j)) throw new Error('photo illisible');
+      fosse = Object.assign({}, x.f, { c: C, n_: x.n, garde: true, sous: null, obs: null, reprise: true, jingle: !!x.f.verse }); jourCombat();
+      if (fosse.observait) { C.lu = true; fosse.observait = false; }   // rechargé pendant « Observer » : observation passée, ni bonus ni pénalité
+      defisSel = fosse.arene ? 'arene' : 'fosse'; etapeSuivante(); toastCmd('Combat repris là où vous en étiez'); return true;
+    } catch (e) { console.warn('[donjons] reprise combat', e); fosse = null; oublierCombat(); toastCmd('Le combat en cours n’a pas pu être repris'); return false; }
+  }
+  // cette page a-t-elle bien la dernière version du combat ? (jeu ouvert deux fois : seule la plus récente continue)
+  function combatAJour() {
+    if (!fosse || !fosse.garde) return true; const x = lireCombat(); if (x && x.id === fosse.id && x.n === fosse.n_) return true;
+    clearTimeout(fosse.tAuto); if (fosse.obs) clearTimeout(fosse.obs.tm); cancelTexte(); Musique.arreter(); fosse = null; if (!x) toastCmd('Ce combat a été terminé dans une autre fenêtre'); rDefis(); return false;
+  }
   const SEP = { tour: 1, round: 1, 'a-vous': 1, phase: 1, init: 1, fin: 1 };
   function fileFosse(evts) { if (!evts) return; fosse.file = fosse.file.concat(evts); if (!fosse.etape) etapeSuivante(); }
   function etapeSuivante() {
-    if (!fosse) return; clearTimeout(fosse.tAuto); cancelTexte();
+    if (!fosse) return; clearTimeout(fosse.tAuto); cancelTexte(); if (!combatAJour()) return; fosse.etape = null; garderCombat();
     let ev = fosse.file.shift();
     while (ev && ev.t === 'round') { fosse.round = ev.n; ev = fosse.file.shift(); }
     if (!ev || ev.t === 'a-vous') { fosse.etape = null; rDefis(); if (fosse.c.fin) finCombatSon(); return; }
@@ -1609,6 +1641,7 @@
   // clics du combat
   function clicCombat(e) {
     const C = fosse && fosse.c; if (!C) return false;
+    if (fosse.reprise) { fosse.reprise = false; if (!C.fin) { Musique.piste(fosse.arene ? 'arene' : 'fosse'); Musique.tempo(fosse.arene ? C.manche : C.boss.phase); Musique.jouer(); } }   // reprise : la musique repart au 1er toucher (règle des navigateurs)
     if (e.target.closest('[data-f-vitesse]')) { vitesseF = VITESSES[(VITESSES.indexOf(vitesseF) + 1) % VITESSES.length]; try { localStorage.setItem(CHANNEL.lsk('fosse-vitesse'), vitesseF); } catch (er) {}
       const bt = e.target.closest('[data-f-vitesse]'); bt.textContent = LIB_V[vitesseF]; document.querySelector('.fosse.combat').classList.toggle('rapide', vitesseF === 'x5');
       if (fosse.etape && fosse.etape.fini) { clearTimeout(fosse.tAuto); finTexte(); } return true; }
@@ -1642,15 +1675,15 @@
       + pj.map(m => '<div class="noter' + (off ? ' off' : '') + '"><span>' + esc(m.nom) + '</span><div class="etoiles">' + [1, 2, 3, 4, 5].map(n => '<button data-note="' + m.uid + '|' + n + '" class="' + ((fosse.notes[m.uid] || 0) >= n ? 'on' : '') + '"' + (off || fosse.notes[m.uid] ? ' disabled' : '') + ' aria-label="' + n + ' étoile' + (n > 1 ? 's' : '') + '">★</button>').join('') + '</div></div>').join('');
   }
   function noterF(uid, n) {
-    if (!fosse || !notable() || fosse.notes[uid]) return; fosse.notes[uid] = n; RG.noter(uid, monUid(), fosse.jour, n).catch(er => console.warn('[registre] note', er && (er.code || er.message)));
-    const po = FO.voter(etat().defis, fosse.jour); if (po) { DJ.gagnerPO(etat(), po); toastCmd('Merci pour votre note : +' + po + ' PO'); } sauver(); Son.reussite();
+    if (!fosse || !combatAJour() || !notable() || fosse.notes[uid]) return; fosse.notes[uid] = n; RG.noter(uid, monUid(), fosse.jourReg || fosse.jour, n).catch(er => console.warn('[registre] note', er && (er.code || er.message)));
+    const po = FO.voter(etat().defis, fosse.jour); if (po) { DJ.gagnerPO(etat(), po); toastCmd('Merci pour votre note : +' + po + ' PO'); } sauver(); garderCombat(); Son.reussite();
   }
   function finFosse() {
     const C = fosse.c, win = C.fin === 'victoire';
     if (!fosse.verse) {
-      fosse.verse = win && !fosse.entrainement ? FO.recompense(etat().defis, fosse.jour, fosse.n, C.boss.id, DF.semaineCle(Date.now()), Math.random, fosse.pnjCout, fosse.rang) : { po: 0, fr: 0, entrainement: fosse.entrainement };
+      jourCombat(); fosse.verse = win && !fosse.entrainement ? FO.recompense(etat().defis, fosse.jour, fosse.n, C.boss.id, DF.semaineCle(Date.now()), Math.random, fosse.pnjCout, fosse.rang) : { po: 0, fr: 0, entrainement: fosse.entrainement };
       if (win && !fosse.entrainement) { DJ.gagnerPO(etat(), fosse.verse.po); DJ.gagnerFragments(etat(), fosse.verse.fr); Son.critique(); } else (win ? Son.reussite : Son.echec)();
-      DJ.stat(etat(), 'fosse.fin.' + (win ? 'victoire' : 'defaite')); DJ.stat(etat(), 'fosse.tours', C.tour); sauver();
+      DJ.stat(etat(), 'fosse.fin.' + (win ? 'victoire' : 'defaite')); DJ.stat(etat(), 'fosse.tours', C.tour); sauver(); garderCombat();
     }
     const v = fosse.verse, kiki = '<table class="kiki"><tr><th></th><th>Dégâts</th><th>Protégé</th><th>Traits</th><th>Soins</th></tr>' + C.eq.map(m => '<tr><td>' + esc(m.nom.split(',')[0]) + '</td><td>' + m.kiki.deg + '</td><td>' + m.kiki.prot + '</td><td>' + m.kiki.traits + '</td><td>' + m.kiki.soin + '</td></tr>').join('') + '</table>';
     return '<article class="pane defi-pane fosse fin"><div class="res ' + (win ? 'ok' : 'ko') + '">' + (win ? 'Victoire !' : 'Défaite') + '</div>'
@@ -1741,13 +1774,14 @@
       + col(x.nom, x.p || 0, x.cote || AR.COTE0, '<span>gravures : ' + nGrav + '</span><span>style : ' + (vu ? '<b>' + esc((AR.STYLES[x.style] || AR.STYLES.fougueux).nom) + '</b>' : '?') + '</span>', x.ecole) + '</div>'
       + (vu ? '' : '<button class="btn mini" data-espion style="display:block;margin:8px auto">Espionner · ' + AR.ESPION + ' Insignes<small style="display:block;color:var(--dim)">son style de combat et le détail de ses gravures</small></button>')
       + '<div class="infos" style="justify-content:center">' + (d.battu ? bulle('déjà battu aujourd’hui : victoire non classée', 'ko') : bulle('victoire : cote +' + cA.dA + ' · +' + T0.gain.v + ' Insignes', 'ok')) + bulle('défaite : cote ' + cD.dA + ' · +' + T0.gain.d + ' Insignes', '') + bulle('duel ' + (AR.journee(A, jour).n + 1) + '/' + AR.DUELS_JOUR, '') + '</div>'
-      + '<p class="dim sm">Trois manches, deux gagnantes. Le duel se joue d’une traite : quitter la page compte comme une défaite.</p>'
+      + '<p class="dim sm">Trois manches, deux gagnantes. Un duel commencé se termine : si la page se ferme, vous le reprendrez là où il en était, sur cet appareil.</p>'
       + '<div class="mpied"><button class="btn" data-fermer>Annuler</button><button class="btn pri" data-payer="po"' + (e.payePO ? '' : ' disabled') + '>' + e.po + ' PO</button><button class="btn pri" data-payer="ins"' + (e.payeIns ? '' : ' disabled') + '>' + e.ins + ' Insigne' + (e.ins > 1 ? 's' : '') + '</button></div>',
       { remplace, click: ev => {
         if (ev.target.closest('[data-espion]')) { if ((etat().ins || 0) < AR.ESPION) { toastCmd('Il vous faut ' + AR.ESPION + ' Insignes.'); return; } etat().ins -= AR.ESPION; A.espions[uid + '_' + saisonA()] = 1; DJ.stat(etat(), 'arene.espion'); sauver(); Son.reussite(); defierA(uid, true); return; }
         const b = ev.target.closest('[data-payer]'); if (b && !b.disabled) { fermer(); lancerDuel(x, b.dataset.payer); } } });
   }
   function lancerDuel(x, pay) {
+    if (lireCombat()) { rDefis(); return; }   // un combat attend déjà (autre fenêtre)
     const A = AE(), now = Date.now(), jour = DJ.jourCle(now), t = trancheMoi(), e = AR.entree(A, jour, t, etat().po, etat().ins || 0); if (!e.ok || fiche().erreurs.length) return;
     if (pay === 'po') { if (etat().po < e.po) return; etat().po -= e.po; } else { if ((etat().ins || 0) < e.ins) return; etat().ins -= e.ins; }
     const battu = AR.dispo(A, x.uid, jour, now).battu; AR.journee(A, jour).n++;
@@ -1818,7 +1852,7 @@
   }
   function lancerObs() {
     const C = fosse.c; if (!C.observable() || fosse.obs) return; const o = C.preparerObservation(), dur = fosse.t === 0 ? 3400 : 2400;
-    fosse.obs = { o, dur, t0: performance.now() }; rDefis(); const ob = document.querySelector('.obs'); if (ob && ob.scrollIntoView) ob.scrollIntoView({ block: 'center', behavior: 'instant' });
+    fosse.obs = { o, dur, t0: performance.now() }; garderCombat(); rDefis(); const ob = document.querySelector('.obs'); if (ob && ob.scrollIntoView) ob.scrollIntoView({ block: 'center', behavior: 'instant' });
     fosse.obs.t0 = performance.now(); fosse.obs.tm = setTimeout(() => finObs('retard'), dur + 60); const st = document.querySelector('.obs'); if (st) st.style.setProperty('--odl', '0ms');
   }
   function parer(k) {
@@ -1841,11 +1875,12 @@
   function finArene() {
     const C = fosse.c, win = C.fin === 'victoire', x = fosse.adv;
     if (!fosse.verse) {
-      const A = AE(), now = Date.now(), classe = !(win && fosse.battu) && !x.fantome, c = AR.cote(A.cote, x.cote || AR.COTE0, win), dA = classe ? c.dA : 0, dD = classe ? c.dD : 0;
+      jourCombat(); const A = AE(), now = Date.now(); if (AR.journee(A, fosse.jour).battus[x.uid]) fosse.battu = true;
+      const classe = !(win && fosse.battu) && !x.fantome, c = AR.cote(A.cote, x.cote || AR.COTE0, win), dA = classe ? c.dA : 0, dD = classe ? c.dD : 0;
       const ins = x.fantome ? 0 : AR.insignes(A, DF.semaineCle(now), fosse.t, win && classe ? 'v' : 'd'); A.cote = Math.max(0, A.cote + dA); etat().ins = (etat().ins || 0) + ins;
       const J = AR.journee(A, fosse.jour); if (win) J.battus[x.uid] = 1; else J.rev[x.uid] = now;
       A.st[win ? 'v' : 'd']++; DJ.stat(etat(), 'arene.fin.' + (win ? 'victoire' : 'defaite')); DJ.stat(etat(), 'arene.tours', C.tour); if (ins) DJ.stat(etat(), 'arene.ins.gain', ins);
-      fosse.verse = { dA, ins, classe }; sauver(); (win ? Son.critique : Son.echec)();
+      fosse.verse = { dA, ins, classe }; sauver(); garderCombat(); (win ? Son.critique : Son.echec)();
       if (!x.fantome && (classe || !win)) { const b = C.bilan(), id = AR.idDuel(monUid(), x.uid, fosse.jour, win, now);
         AR.ecrireDuel(id, { att: monUid(), def: x.uid, jour: fosse.jour, ts: now, gagne: win, dA, dD, insA: ins, t: fosse.t, saison: saisonA(), style: x.style || 'fougueux', manches: b.manches, tours: b.tours, obs: b.obs, potions: b.potions,
           pAtt: pArene(), pDef: x.p || 0, cA: A.cote - dA, cD: x.cote || AR.COTE0, gravA: Object.keys(AE().ars.g).length, gravD: Object.keys(x.grav || {}).length, paye: fosse.pay, deg: b.deg }).catch(er => console.warn('[arene] duel', er && (er.code || er.message))); }
@@ -2070,8 +2105,8 @@
     if (e.target.closest('[data-f-retour]')) { const C = fosse && !fosse.arene && fosse.c, reste = C && notable() ? C.eq.filter(m => m.uid && !fosse.notes[m.uid]) : [];
       if (reste.length && !fosse.relance) { fosse.relance = true; const corps = () => '<p style="line-height:1.6">Vos compagnons attendent votre avis ! Chaque note vous rapporte <b>+' + FO.PO_VOTE + ' PO</b>.</p>' + notesHtml(C) + '<div class="mpied"><button class="btn" data-sortir>Sortir sans noter</button><button class="btn pri" data-sortir>Terminé</button></div>';
         ouvrir('Notez vos compagnons', corps(), { click: ev => { const b = ev.target.closest('[data-note]'); if (b) { const [uid, n] = b.dataset.note.split('|'); noterF(uid, +n); $('f-corps').innerHTML = corps(); return; }
-          if (ev.target.closest('[data-sortir]')) { fermer(); Musique.arreter(); fosse = null; rDefis(); } } }); return; }
-      Musique.arreter(); fosse = null; rDefis(); return; }
+          if (ev.target.closest('[data-sortir]')) { fermer(); Musique.arreter(); fosse = null; oublierCombat(); rDefis(); } } }); return; }
+      Musique.arreter(); fosse = null; oublierCombat(); rDefis(); return; }
     const lo = e.target.closest('[data-lot]'); if (lo) { infoLot(lo.dataset.lot); return; }
     const vs = e.target.closest('[data-vers]'); if (vs) { versAntre(vs.dataset.vers); return; }
     if (e.target.closest('[data-antre-recl]')) { reclamerAntre(); return; }
@@ -2162,14 +2197,16 @@
       try {
         const r = await DjCloud.charger(u);
         if (!r.ok) { charge = false; synchro(false); horsLigne('Compte de test à créer', 'Ouvrez d’abord le Coffre de la version de test pour créer votre compte de test, puis revenez.'); return; }
+        if (fosse && fosse.uid && fosse.uid !== u.uid) { Musique.arreter(); fosse = null; }
         if (partie && partie._uid && partie._uid !== u.uid) { partie = null; ui = {}; }   // autre compte : jamais l'expédition du précédent
         lireExt(r); garderExt(u.uid); const dejaAffiche = charge; charge = true; synchro(false); envoyerAntre(); setTimeout(chargerRegistre, 400); setTimeout(lireResetPTU, 600); majBoutonMJ();
+        if (!dejaAffiche && lireCombat()) ecran = 'defis';   // un combat attend
         if (!dejaAffiche || !partie) aller(ecran); else majTete();   // en pleine sortie : on ne redessine pas la scène, seulement l'en-tête
         if (!S.tutoFait && !enTuto && !partie && !tutoA) setTimeout(() => { if (!S.tutoFait && !enTuto && !partie && !tutoA) lancerTuto(); }, 500);
       } catch (e) { console.warn('[donjons] chargement', e); synchro(false); if (charge) return; horsLigne('Connexion impossible', 'Vérifiez votre connexion internet, puis rechargez la page.'); }
     });
   }
-  if (reprendreExt()) { charge = true; synchro(true); aller('expedition'); }
+  if (reprendreExt()) { charge = true; synchro(true); aller(lireCombat() ? 'defis' : 'expedition'); }
   else { aller('expedition'); horsLigne('Chargement…', 'Ouverture des portes de l’Académie…'); }
   demarrer();
 })();

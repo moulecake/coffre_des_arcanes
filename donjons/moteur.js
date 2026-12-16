@@ -142,6 +142,10 @@
     return [...s.values()];
   }
 
-  root.QuetesMoteur = { PUISS, DES, BASE, MAX_HARMO, BESACE, SLOTS, emplacements, apport, dormants, fiche, lancer, d20, test, proba, deMoyen, plusUnDe, equiperAuMieux, collection, TAUX, FORCE };
+  // PHOTO (JSON) d'un combat en cours : données seules (les Set sont gardés, le hasard et les fonctions non) ; rendre() recrée l'objet avec ses méthodes
+  const photo = o => JSON.stringify(Object.assign({}, o, { rng: undefined, log: (o.log || []).slice(-60) }), (k, v) => v instanceof Set ? { _set: Array.from(v) } : typeof v === 'function' ? undefined : v);
+  function rendre(txt, Classe, rng) { const o = JSON.parse(txt, (k, v) => v && typeof v === 'object' && Array.isArray(v._set) ? new Set(v._set) : v); return Object.assign(Object.create(Classe.prototype), o, { rng: rng || Math.random }); }
+
+  root.QuetesMoteur = { photo, rendre, PUISS, DES, BASE, MAX_HARMO, BESACE, SLOTS, emplacements, apport, dormants, fiche, lancer, d20, test, proba, deMoyen, plusUnDe, equiperAuMieux, collection, TAUX, FORCE };
   if (typeof module !== 'undefined') module.exports = root.QuetesMoteur;
 })(typeof window !== 'undefined' ? window : globalThis);
