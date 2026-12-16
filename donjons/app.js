@@ -482,7 +482,7 @@
       + '<div class="hud"><div class="pv"><div class="barre"><i style="transform:scaleX(' + pv.toFixed(3) + ')"></i></div><small>PV ' + p.pv + ' / ' + p.f.pvMax + chantHtml(p) + '</small></div>'
       + '<div class="droite">' + (p.d.infini ? 'Étage ' + p.etage() + ' · ' + p.po + ' PO' : (p.d.mode === 'tuto' ? 'Essai guidé' : (p.d.mode === 'entrainement' ? 'Illusion · ' : '') + 'Salle ' + Math.min(p.i + 1, p.d.salles.length) + ' / ' + p.d.salles.length)) + '<div class="points">' + points + '</div></div></div>';
     if (combat) h += creatureHtml(p.combat.ens[0], s);
-    h += '<button class="carnet mus' + (Musique.voulue() && S.son ? '' : ' off') + '" data-act="musique" aria-label="Couper ou remettre la musique">♫</button><button class="carnet" data-act="carnet">Carnet</button></div>';
+    h += '<div class="btns-scene"><button class="carnet mus' + (Musique.voulue() && S.son ? '' : ' off') + '" data-act="musique" aria-label="Couper ou remettre la musique">♫</button><button class="carnet" data-act="carnet">Carnet</button></div></div>';
     h += '<div class="dialogue" id="dialogue">' + (p.d.mode === 'tuto' || (p.fin && !ui.resultat) ? '' : BTN_VIT(vitE())) + dialogue(s) + '</div></div>';
     $('partie').innerHTML = h; majNav();
     ecrireTexte(); MusiqueExp.suivre(); programmerSuite();
