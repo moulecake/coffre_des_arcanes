@@ -149,7 +149,7 @@
     comptoir: { tour: 'intendance', n: [1, 2], po: [30, 40], txt: c => 'Acheter ' + c.n + ' fiole' + (c.n > 1 ? 's' : '') + ' ou parchemin' + (c.n > 1 ? 's' : '') + ' au Comptoir' }
   };
   const HEBDO = {   // ★ commande de la semaine : fragments de clé
-    vaincre:    { tour: 'betes', n: 25, fr: 3, txt: () => 'Vaincre 25 créatures dans la semaine' },
+    vaincre:    { tour: 'betes', n: 12, fr: 3, txt: c => 'Vaincre ' + c.n + ' créatures dans la semaine (la même compte à chaque victoire)' },
     etage:      { tour: 'cartes', n: 3, fr: 3, txt: () => 'Terminer 3 étages de l’Île Maudite en une sortie', max: true },
     quotidiens: { tour: 'cartes', n: 4, fr: 3, txt: () => 'Réussir 4 sorties Quotidiennes' },
     recharge:   { tour: 'intendance', n: 1, fr: 3, txt: () => 'Accélérer la recharge d’un objet au Comptoir' }
@@ -175,6 +175,7 @@
     if (C.s !== s) { const r = graine((ctx.uid || '') + '|S|' + s), ks = Object.keys(HEBDO), k = ks[Math.floor(r() * ks.length)];
       C.s = s; C.hebdo = { id: 'S' + s, type: k, n: HEBDO[k].n, fr: HEBDO[k].fr, prog: 0, rendu: false }; neuf = true; }
     C.liste.concat(C.hebdo || []).forEach(c => { if (c && !(c.prog >= 0 && c.prog !== null)) { c.prog = 0; neuf = true; } });   // répare les avancements « NaN » (mission des sorts avant le 2026-12-16)
+    { const h = C.hebdo, T = h && HEBDO[h.type]; if (T && !h.rendu && h.n > T.n) { h.n = T.n; h.prog = Math.min(h.prog, T.n); neuf = true; } }   // objectif baissé en cours de semaine (25 → 12 créatures, 2026-12-16) : l'avancement est gardé
     if (ctx.cast != null) C.liste.forEach(c => { if (c.type === 'sorts' && !c.rendu) { delete c.base; c.prog = Math.min(c.n, Math.max(c.prog, +ctx.cast || 0)); } });
     return neuf;
   }

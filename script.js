@@ -297,12 +297,21 @@ function fusionCles(base, L, C, now) {
   while (frag >= FRAGS_PER_KEY) { frag -= FRAGS_PER_KEY; keys++; }
   return { keys, fragments: frag, rgn, lastRegen: keys >= MAX_KEYS ? now : last };
 }
+// Total de coffres ouverts : jamais sous le compteur de mesure (st.c.open), plus les coffres d'avant la mesure pour un compte Live dont le total avait baissé
+// (2026-12 ; empreinte d'identifiant → coffres d'avant le 28/11). Le repère des chromatiques avance d'autant : aucune garantie gagnée ni perdue. Idempotent.
+// À n'appeler que sur l'état fusionné qui part au cloud : réparé avant la fusion, l'écart serait compté deux fois par un second appareil.
+const COFFRES_AVANT = { 580946342: 92 };
+const empreinte = s => { let x = 5381; for (const c of String(s)) x = (x * 33 ^ c.charCodeAt(0)) >>> 0; return x; };
+function reparerCoffres(M, uid, live) {
+  const mes = (M.st && M.st.c && M.st.c.open) || 0, min = mes ? mes + ((live && COFFRES_AVANT[empreinte(uid)]) || 0) : 0, ecart = min - (M.chestsOpened || 0);
+  if (ecart > 0) { M.chestsOpened = min; if (M.chromaLast != null) M.chromaLast += ecart; } return M;
+}
 // Fusion d'états complets (inventaire en clés longues). L = local, C = cloud.
 function mergeStates(base, L, C) {
   const M = Object.assign({}, C);
   M.inventory = mergeInventories(base && base.inv, L.inventory, C.inventory);
   const delta = f => Math.max(0, (C[f] || 0) + ((L[f] || 0) - (base[f] || 0)));
-  M.chestsOpened = base ? delta('chestsOpened') : Math.max(L.chestsOpened || 0, C.chestsOpened || 0);
+  M.chestsOpened = Math.max(L.chestsOpened || 0, C.chestsOpened || 0, base ? delta('chestsOpened') : 0);   // ne redescend jamais (un repère local périmé l'avait fait baisser)
   M.spGot = base ? delta('spGot') : Math.max(L.spGot || 0, C.spGot || 0);                      // coffres d'artefact gagnés (recyclage) : additifs entre appareils
   M.spUsed = Math.min(M.spGot, base ? delta('spUsed') : Math.max(L.spUsed || 0, C.spUsed || 0)); // … et ouverts (jamais plus d'ouverts que de gagnés)
   Object.assign(M, fusionCles(base, L, C, Date.now()));                    // clés, fragments, recharge
@@ -351,6 +360,7 @@ async function syncState(reason) {
       }
       if (cs) ensureSuperset(merged.inventory, cs.inventory);                                     // garde-fou : jamais moins d'objets uniques que le cloud
       if (mode !== 'adopt' && !foreign) ensureSuperset(merged.inventory, L0.inventory);           // … ni que le local
+      reparerCoffres(merged, u.uid, !CHANNEL.ptu);
       merged.uid = u.uid; merged.rev = ((cs && cs.rev) || 0) + 1; merged.savedAt = now; merged.schema = SCHEMA; merged.envs = ((cs && cs.envs) || []).slice(-7).concat(envId);
       const bk = {}, prev = data.backups || {};
       if (cs && !prev.preMigration && (cs.schema !== SCHEMA || needsRepack(data.state.inventory))) bk.preMigration = { ts: now, state: data.state };   // copie BRUTE avant la 1re conversion
@@ -590,8 +600,8 @@ function cst(k, v) { _cst[k] = (_cst[k] || 0) + (v == null ? 1 : v); }          
 function cstMs(k) { const S0 = state.st || (state.st = {}); S0.ms = S0.ms || {}; if (!S0.ms[k]) S0.ms[k] = Date.now(); }
 function cstFlush() {
   const keys = Object.keys(_cst).filter(k => _cst[k]); if (!keys.length) return;
-  const S0 = state.st || (state.st = {}); S0.c = S0.c || {}; S0.d = S0.d || {}; const d = cstDay(), D = S0.d[d] || (S0.d[d] = {});
-  keys.forEach(k => { const v = _cst[k]; _cst[k] = 0; S0.c[k] = Math.round(((S0.c[k] || 0) + v) * 100) / 100; const top = k.split('.')[0]; if (CST_DAY.has(top)) D[top] = Math.round(((D[top] || 0) + v) * 100) / 100; });
+  const S0 = state.st || (state.st = {}); S0.c = S0.c || {}; S0.d = S0.d || {}; const d = cstDay(), D = S0.d[d] || (S0.d[d] = { u: 1 });   // u = jour compté une seule fois ; sans u (avant le 17/12/2026) : open, rec, clk et ov sont en double
+  keys.forEach(k => { const v = _cst[k]; _cst[k] = 0; S0.c[k] = Math.round(((S0.c[k] || 0) + v) * 100) / 100; const top = k.split('.')[0]; if (D.u ? CST_DAY.has(k) : CST_DAY.has(top)) D[top] = Math.round(((D[top] || 0) + v) * 100) / 100; });
   const cut = new Date(Date.now() - CST_RET * 864e5).toISOString().slice(0, 10); Object.keys(S0.d).forEach(x => { if (x < cut) delete S0.d[x]; });
 }
 const cstMax = (a, b) => { const o = {}; a = a || {}; b = b || {}; new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { const x = a[k], y = b[k]; o[k] = (x && typeof x === 'object') || (y && typeof y === 'object') ? cstMax(x, y) : Math.max(+x || 0, +y || 0); }); return o; };
