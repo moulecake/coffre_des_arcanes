@@ -122,7 +122,47 @@
   const hEpuise = id => Math.ceil(DJ.prochaineMs(etat(), id, Date.now()) / 3600e3);   // 1re copie qui revient (Comptoir)
   const collection = () => (S.coll || []).map(id => byId[id]).filter(Boolean);   // seulement les objets possédés (inventaire du Coffre)
   const img = o => '<img loading="lazy" decoding="async" src="../data/svg/' + o.id + '.svg#fige" alt="">';
-  const bonusDe = (o, k) => { const a = M.apport(o, k), b = []; ['pv', 'atq', 'def', 'jds'].forEach(s => { if (a[s]) b.push((a[s] > 0 ? '+' : '') + a[s] + ' ' + s.toUpperCase()); }); if (a.de) b.push('dé ' + a.de); return b; };
+  const bonusDe = (o, k) => { const a = M.apport(o, k), b = []; ['pv', 'atq', 'def', 'jds'].forEach(s => { if (a[s]) b.push((a[s] > 0 ? '+' : '') + a[s] + ' ' + s.toUpperCase()); }); if (a.de) b.push('dé ' + a.de); const so = soinLbl(o, k); if (so) b.push(so); return b; };
+  // ----- SOINS PAR OBJET (règles : QuetesMoteur.SOINS) -----
+  function soinLbl(o, k) {
+    const s = M.soinDe(o, k === 'besace' || /^b\d$/.test(k || '') ? 'besace' : k); if (!s) return '';
+    const t = M.soinTxt(s), x = s.n > 1 ? ' ×' + s.n : '';
+    return { frappe: 'frappe + soin ' + t + x, chant: 'chante : ' + t + ' par tour' + x, releve: 'relève à 0 PV : +' + t, crit: 'critique : +' + t }[s.type] || 'soin ' + t + x;
+  }
+  const ICO_LORIOT = '<svg class="loriot" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15.5c2.6 0 3.4-1.6 4.4-4C8.500 8.300 10.800 6.200 14 6.200c2.300 0 3.800 1.300 4.100 3.100l3 1.200-2.900 1.200c-.5 3.900-3.600 6.500-7.600 6.500-3.100 0-5.300-.8-7.600-2.700z" fill="rgba(251,191,36,.28)" stroke="#fbbf24" stroke-width="1.6" stroke-linejoin="round"/><path d="M8.500 13.500c2.600.9 5 .4 6.800-1.700M11 18v3M13.500 17.600V21" fill="none" stroke="#fde68a" stroke-width="1.4" stroke-linecap="round"/><circle cx="15.300" cy="9.200" r="1" fill="#fff7d6"/></svg>';
+  // menu « Soin » : src = partie ou combat de Fosse ; chaque ligne = un soin possible, avec ce qu'il rend et ce qu'il en reste
+  function choisirSoin(src, plein, suite) {
+    const L = M.menuSoins(src), AUTO = { frappe: ['bouton « Frappe de Rage »', 'blesse et soigne d’autant'], chant: ['tout seul', 'un chant par tour de combat'], releve: ['tout seul', 'vous relève à 0 PV'], crit: ['tout seul', 'sur un coup critique'] };
+    const ligne = (ic, nom, det, reste, max, at) => '<' + (at ? 'button' : 'div') + ' class="soin-l' + (reste ? '' : ' vide') + '"' + (at || '') + '><span class="s-ic">' + ic + '</span><span class="s-n"><b>' + esc(nom) + '</b><small>' + det + '</small></span><span class="s-q"><b>' + reste + '</b>' + (max > 1 ? '<small>/ ' + max + '</small>' : '') + '</span></' + (at ? 'button' : 'div') + '>';
+    const h = L.map(x => { const o = byId[x.cle], bloque = !x.reste || plein;
+      return ligne(o ? '<i style="--rc:' + RC[o.rarete] + '">' + img(o) + '</i>' : G.ICO.fiole(x.cle === 'trouvee' ? '#fbbf24' : '#f87171'), x.nom, '<em>+' + x.txt + '</em> · ' + (o ? (x.reste ? 'objet magique' : 'épuisé jusqu’à la prochaine sortie') : x.cle === 'trouvee' ? 'perdue à la fin de la sortie' : src.offerte ? 'prêtée pour l’entraînement' : x.reste ? 'achetée · gardée si vous ne la buvez pas' : 'déjà bue'), x.reste, x.max, ' data-soin="' + x.cle + '"' + (bloque ? ' disabled' : '')); }).join('');
+    const P = src.f.soins.filter(x => x.type).map(x => ligne('<i style="--rc:' + RC[byId[x.id].rarete] + '">' + img(byId[x.id]) + '</i>', x.nom, '<em>+' + M.soinTxt(x) + '</em> · ' + AUTO[x.type][1] + ' · ' + AUTO[x.type][0], src.charges[x.id] || 0, x.n)).join('');
+    ouvrir('Se soigner', (plein ? '<p class="dim sm" style="text-align:center">Vos PV sont au maximum.</p>' : '') + '<div class="soins-m">' + (h || '<p class="dim sm">Aucun soin à utiliser.</p>') + '</div>' + (P ? '<span class="lbl-m">Autres soins portés</span><div class="soins-m">' + P + '</div>' : ''),
+      { click: ev => { const b = ev.target.closest('[data-soin]'); if (!b || b.disabled) return; const cle = b.dataset.soin; fermer(); suite(cle); } });
+  }
+  // une seule fiole achetée par sortie ou par combat ; celle d'une partie en attente (Fosse ou expédition) n'est pas comptée deux fois
+  function fioleEmportee(autre) {
+    let prise = 0; try { const x = autre && JSON.parse(autre); prise = x && !x.offerte && x.fioles > 0 ? 1 : 0; } catch (e) {}
+    return Math.max(0, Math.min(1, S.fioles - prise));
+  }
+  // ----- animations des soins : chiffres flottants, trait de sang de la Frappe de Rage, lumière de la Source -----
+  function flotter(hote, txt, cls, delai) { if (!hote) return; setTimeout(() => { if (!hote.isConnected) return; const x = document.createElement('span'); x.className = 'flottant fl-soin ' + cls; x.innerHTML = txt; hote.appendChild(x); setTimeout(() => x.remove(), 2000); }, delai || 0); }
+  function traitSang(de, vers) {
+    if (REDUIT || !de || !vers) return; const a = de.getBoundingClientRect(), b = vers.getBoundingClientRect(), x1 = a.left + a.width / 2, y1 = a.top + a.height / 2, x2 = b.left + b.width / 2, y2 = b.top + b.height / 2, cx = (x1 + x2) / 2 + (y2 > y1 ? 60 : -60), cy = (y1 + y2) / 2, d = 'M' + [x1, y1].map(Math.round) + ' Q' + [cx, cy].map(Math.round) + ' ' + [x2, y2].map(Math.round);
+    const el = document.createElement('div'); el.className = 'trait-sang'; el.innerHTML = '<svg width="100%" height="100%" aria-hidden="true"><path class="ts1" pathLength="100" d="' + d + '"/><path class="ts2" pathLength="100" d="' + d + '"/><circle class="ts3" cx="' + Math.round(x2) + '" cy="' + Math.round(y2) + '" r="16"/></svg>';
+    document.body.appendChild(el); setTimeout(() => el.remove(), 1300);
+  }
+  function banReleve(scene, id, v) {
+    if (!scene) return; const el = document.createElement('div'), o = byId[id]; el.className = 'releve-ban';
+    el.innerHTML = '<i class="onde"></i><i class="onde o2"></i>' + (o ? img(o) : '') + '<b>Relevé !</b><small>+' + v + ' PV · ' + esc(o ? o.nom : '') + '</small>'; scene.appendChild(el); Son.critique(); setTimeout(() => el.remove(), 2600);
+  }
+  function animerSoins(L) {   // expédition : L = partie.anim
+    const sc = document.querySelector('#partie .scene-vn'), pv = sc && sc.querySelector('.hud .pv'); if (!pv || !L) return;
+    L.forEach((x, i) => { const t = i * 450;
+      if (x.k === 'rage') { traitSang($('creature') || sc.querySelector('.scene-fond'), pv); flotter($('creature'), '−' + x.v, '', t); if (x.g) flotter(pv, '+' + x.g, 'vert', t + 450); }
+      else if (x.k === 'releve') { setTimeout(() => banReleve(sc.querySelector('.scene-fond'), x.id, x.v), t); flotter(pv, '+' + x.v, 'vert', t); }
+      else flotter(pv, x.k === 'chant' ? ICO_LORIOT + (x.v ? '+' + x.v : '♪') : '+' + x.v, 'vert', t); });
+  }
   // APPARENCES (apparences.js) : dé, bannière, titre — l'école donne sa teinte ; publiées sur la fiche du Registre (Livret, combats)
   const AP = window.DjApparence, ctxApp = () => ({ ecole: S.ecole || null, ecole2: S.ecole2 || null });
   const couleurDe = () => AP ? AP.couleur(AP.porte('de', etat(), ctxApp()), ctxApp()) : (S.deCouleur === 'ecole' && S.ecole ? 'hsl(' + ECOLE_H[S.ecole] + ' 80% 68%)' : '#cbd5e1');
@@ -185,7 +225,7 @@
     fr: '<b>Fragments de clé</b><br>5 fragments = 1 clé du Coffre. Gagnés en donjon (Entraînement et Quotidien) ou achetés au Comptoir.',
     po: '<b>Pièces d’or (PO)</b><br>Rapportées de l’Île Maudite. Elles s’échangent au Comptoir de l’Intendance.',
     tp: '<b>Parchemins de Téléportation</b><br>Sur l’Île Maudite : quitter l’île tout de suite, avec tout son butin.',
-    fiole: '<b>Fioles de soin</b><br>Se boivent pendant une sortie sur l’Île Maudite.',
+    fiole: '<b>Fioles de soin</b><br>+2d6+2 PV. Vous en emportez une seule à la fois : Île Maudite, Quotidien ou Fosse. Gardée si vous ne la buvez pas.',
     appeau: '<b>Appeaux runiques</b><br>Attirent une famille de créatures lors de la prochaine sortie.'
   };
   document.addEventListener('click', e => { const c = e.target.closest('[data-info]'); if (c) info(c, INFO[c.dataset.info] || c.dataset.info); });
@@ -241,6 +281,8 @@
     ['★ École', 'votre école de magie', 'Les épreuves de votre école se font avec l’avantage, et vos chances sont estimées plus précisément.'],
     ['Rang', 'votre rang de mage', 'Augmente le JdS ; plus il est haut, plus l’estimation des chances est précise.'],
     ['Besace', '3 places', 'Potions, parchemins et outils : pas de stats, mais des traits et des soins.'],
+    ['Soins', 'bouton Soin', 'Chaque objet soigne selon sa fiche (nombre de fois et PV). S’y ajoutent la fiole achetée (2d6+2 PV, une seule emportée, gardée si non bue, offerte à l’entraînement) et les fioles trouvées en route (perdues à la fin). Tout se recharge à chaque sortie ou combat de Fosse. Dans l’Arène, rien de tout cela ne fonctionne : seul l’élixir soigne.'],
+    ['Soins automatiques', 'objets', 'Le Loriot d’Or rend 1d8 PV à chaque tour de combat (12 chants, même PV pleins). Certains objets vous relèvent quand vous tombez à 0 PV, un seul par chute. La Marque de la Rage Rouge ajoute une frappe qui blesse et soigne d’autant.'],
     ['Gardien / Boss', 'fin de donjon', 'Le gardien du Quotidien peut fuir ; un boss de l’Île Maudite ne fuit jamais.'],
     ['Albinos', 'variante rarissime', 'Une créature sur vingt environ. Elle a sa propre case dans le Livre des Monstres.'],
     ['Maîtrise', '10 victoires', 'Une créature vaincue 10 fois est « maîtrisée » ★ : sa fiche dévoile PV, DEF, ATQ, dé et capacité, et vos chances de la toucher s’affichent exactement.'],
@@ -260,7 +302,7 @@
     ['Résilience (RÉS)', 'Arène, gravures', 'Réduit les dégâts reçus en duel. Chaque rang de gravure en donne (l’armure, deux fois plus). Réduction = RÉS adverse − votre PÉN, de 0 à 20 % des dégâts.'],
     ['Pénétration (PÉN)', 'Arène, gravures', 'Annule la Résilience de l’adversaire, point pour point. Les anneaux gravés en donnent.'],
     ['Garde', 'Arène', 'Vous renoncez à frapper ce tour : +3 DEF jusqu’à votre prochain tour.'],
-    ['Élixir de joute', 'Arène, Comptoir', 'Une seule potion par duel, des deux côtés. L’élixir de base soigne 2d6+3 PV ; l’élixir de joute du Comptoir, 3d6+4. La ceinture gravée ajoute 1 PV par rang.'],
+    ['Élixir de joute', 'Arène, Comptoir', 'Une seule potion par duel, des deux côtés. L’élixir de base soigne 2d6+3 PV ; l’élixir de joute du Comptoir, 3d6+4. La ceinture gravée ajoute 1 PV par rang. Les fioles et les objets de soin ne fonctionnent pas dans l’Arène.'],
     ['Tranche', 'Puissance d’Arène', 'Écuyers (0-19), Bretteurs (20-29), Duellistes (30-39), Champions (40-49), Maîtres d’armes (50+). Vos adversaires viennent de votre tranche ; l’entrée et les gains en dépendent.'],
 ['Recharge', '24 h, Île Maudite', 'Au retour de l’Île Maudite, l’équipement porté doit se recharger 24 h avant d’y retourner. Cela ne bloque que l’Île : un objet en recharge sert normalement à l’Entraînement, au Quotidien, à la Fosse et à l’Arène, qui n’épuisent jamais rien.'],
     ['Égide', 'protection, Fosse', 'Le bouclier magique payé avec l’entrée de la Fosse : il protège votre équipement, qui ne part pas en recharge, même en cas de défaite. Dans l’Arène, le signe de l’Égide annonce autre chose : l’adversaire va se mettre en garde.']
@@ -396,8 +438,8 @@
     if (lirePartie()) { rExpedition(); return; }   // une expédition attend déjà : on la reprend
     if (blocage()) return;
     if (S.mode === 'entrainement') S.essais = S.essais + 1; if (S.mode === 'quotidien') { S.quotidienFait = true; if (window.DjDefis) DjDefis.noterJour(etat().defis, Date.now(), 'quotidien'); } DJ.stat(etat(), 'sortie.' + S.mode);
-    const inf = S.mode === 'infini';
-    const opts = Object.assign(inf ? { tp: S.tp, fioles: S.fioles } : {}, crochets(), { appeau: S.appeauArme, albinosForce: S.albinosForce });
+    const inf = S.mode === 'infini', ent = S.mode === 'entrainement', cb = lireCombat();   // 1 fiole achetée par sortie ; offerte à l'entraînement
+    const opts = Object.assign(inf ? { tp: S.tp } : {}, ent ? { fioles: 1, offerte: true } : { fioles: fioleEmportee(cb && !cb.arene && !(cb.f || {}).arene ? cb.c : null) }, crochets(), { appeau: S.appeauArme, albinosForce: S.albinosForce });
     if (S.appeauArme) { S.appeauArme = null; S.appeaux = Math.max(0, S.appeaux - 1); } if (MJ.albinos) { MJ.albinos = false; mjSave(); }
     nouvellePartie(donjonDuMode(), opts); partie._uid = DjCloud.uid(); partie._id = partie._uid ? Date.now().toString(36) + Math.random().toString(36).slice(2, 7) : ''; partie._equip = objetsEquipes().map(o => o.id);
     sauver(); prendreLignes(); garderPartie(); rExpedition(); window.scrollTo(0, 0); montrerAlbinos();
@@ -413,7 +455,7 @@
     else points = p.d.salles.map((_, i) => '<i class="' + (i < p.i ? 'fait' : i === p.i ? 'ici' : '') + '"></i>').join('');
     const combat = !p.fin && !ui.resultat && !p.attenteFouille && s.type === 'combat' && p.combat;
     let h = '<div class="scene-vn"><div class="scene-fond ciel-' + dec + (illusion() ? ' illusion' : '') + '">' + G.decor(dec) + '<div class="brume"></div>'
-      + '<div class="hud"><div class="pv"><div class="barre"><i style="transform:scaleX(' + pv.toFixed(3) + ')"></i></div><small>PV ' + p.pv + ' / ' + p.f.pvMax + '</small></div>'
+      + '<div class="hud"><div class="pv"><div class="barre"><i style="transform:scaleX(' + pv.toFixed(3) + ')"></i></div><small>PV ' + p.pv + ' / ' + p.f.pvMax + chantHtml(p) + '</small></div>'
       + '<div class="droite">' + (p.d.infini ? 'Étage ' + p.etage() + ' · ' + p.po + ' PO' : (p.d.mode === 'tuto' ? 'Essai guidé' : (p.d.mode === 'entrainement' ? 'Illusion · ' : '') + 'Salle ' + Math.min(p.i + 1, p.d.salles.length) + ' / ' + p.d.salles.length)) + '<div class="points">' + points + '</div></div></div>';
     if (combat) h += creatureHtml(p.combat.ens[0], s);
     h += '<button class="carnet mus' + (Musique.voulue() && S.son ? '' : ' off') + '" data-act="musique" aria-label="Couper ou remettre la musique">♫</button><button class="carnet" data-act="carnet">Carnet</button></div>';
@@ -421,6 +463,8 @@
     $('partie').innerHTML = h;
     ecrireTexte(); MusiqueExp.suivre();
   }
+  // Loriot d'Or : chants restants
+  const chantHtml = p => { const s = p.f.soins.find(x => x.type === 'chant'), n = s ? p.charges[s.id] || 0 : 0; return n ? '<span class="chant" title="Loriot d’Or : encore ' + n + ' chants">' + ICO_LORIOT + n + '</span>' : ''; };
   // pastilles des états actifs d'un porteur (etats.js) : icône + tours restants
   function etatsHtml(p) {
     const ET = window.QuetesEtats; if (!ET || !p || !p.etats) return '';
@@ -467,8 +511,9 @@
     return '<span class="plaque ko">' + esc(e.nom) + (e.albinos ? ' ✶' : '') + '</span><div class="texte"' + (ui.tour ? ' data-plein="1">' + esc(texte) : ' data-t="' + esc(texte) + '">') + '</div>'
       + '<div class="effets" style="margin-top:8px"><span class="tag">' + (s.gardien ? (p.d.infini ? 'boss · ne fuit jamais' : 'gardien') : s.mimic ? 'mimic' : 'combat') + ' · tour ' + c.tour + (p.d.infini && s.gardien ? '' : ' / 3') + '</span><span class="tag">DEF ' + e.def + '</span>'
       + (ch ? '<span class="tag" style="color:var(--' + (ch.v >= 70 ? 'ok' : ch.v >= 45 ? 'or' : 'ko') + ')">toucher ' + ch.t + (maitrise ? ' ★' : '') + '</span>' : '') + (av && ds ? '<span class="tag">avantage et désavantage s’annulent</span>' : av ? '<span class="tag or">▲ avantage · ' + (faible ? 'point faible' : c.premier ? 'premier coup' : 'faveur') + '</span>' : ds ? '<span class="tag ko">▼ désavantage</span>' : '') + (eb.v && bc ? '<span class="tag vio">faible : ' + (bc.faiblesses.map(T).join(', ') || '—') + '</span>' : '') + '</div>'
-      + '<div class="actions"><button class="btn att" data-act="attaquer">Attaquer · ' + p.f.de + '</button><button class="btn" data-act="soin"' + (p.soinDispo() ? '' : ' disabled') + '>Soin</button><button class="btn" data-act="fuir"' + (s.gardien ? ' disabled' : '') + '>Fuir</button></div>';
+      + '<div class="actions"><button class="btn att" data-act="attaquer">Attaquer · ' + p.f.de + '</button><button class="btn" data-act="soin"' + (p.soinDispo() ? '' : ' disabled') + '>Soin' + (M.nbSoins(p) ? ' · ' + M.nbSoins(p) : '') + '</button><button class="btn" data-act="fuir"' + (s.gardien ? ' disabled' : '') + '>Fuir</button>' + rageBtn(p) + '</div>';
   }
+  function rageBtn(p) { const s = p.f.soins.find(x => x.type === 'frappe'); if (!s) return ''; const n = p.charges[s.id] || 0; return '<button class="btn rage" data-act="rage"' + (n ? '' : ' disabled') + '><b>Frappe de Rage · ' + n + '</b><small>' + (n ? 'si elle touche : +' + s.de + ' dégâts, et autant de PV pour vous' : 'épuisée pour cette sortie') + '</small></button>'; }
   function resultatHtml(r) {
     return '<div class="resultat">' + (r.jet ? '<div class="jet-ligne">' + esc(r.jet) + '</div>' : '') + (r.verdict ? '<div class="verdict ' + r.cl + '">' + r.verdict + '</div>' : '')
       + r.msgs.map(m => '<div>' + esc(m) + '</div>').join('') + (r.effets.length ? '<div class="effets">' + r.effets.map(x => '<span class="tag ' + x[1] + '">' + esc(x[0]) + '</span>').join('') + '</div>' : '') + '</div>';
@@ -492,9 +537,10 @@
   function verser() {
     const p = partie, g = p.recompense();
     if (p.d.mode === 'tuto') return { txt: 'Essai guidé terminé.' };
+    if (!p.offerte) S.fioles = Math.max(0, S.fioles - Math.max(0, p.fiolesDepart - p.fioles));   // seule la fiole bue est perdue
     if (p.d.infini) {
       const e = p.etagesFinis(), rap = p.poRapportes(); DJ.gagnerPO(etat(), rap); if (rap) cmdEv('butin', rap); cmdEv('etage', e);
-      S.tp = Math.max(0, S.tp - (p.tpDepart - p.tp)); S.fioles = Math.max(0, S.fioles - Math.max(0, p.fiolesDepart - p.potions));
+      S.tp = Math.max(0, S.tp - (p.tpDepart - p.tp));
       DJ.mettreEnRecharge(etat(), p._equip || objetsEquipes().map(o => o.id), Date.now()); if (e > S.record) S.record = e; DJ.stat(etat(), 'etages', e);   // recharge 24 h : Île Maudite SEULEMENT
       return { txt: (p.fin === 'retour' ? 'Rentré sain et sauf : <b>' + rap + ' PO</b> rapportés.' : p.po ? 'Ramené, réanimé et soigné : taxe de résurrection −' + Math.round(p.taxe * 100) + ' % → <b>' + rap + ' PO</b> sur ' + p.po + '.' : 'Ramené, réanimé et soigné. Vous n’aviez pas encore de butin à perdre.') + '<br><span class="dim sm">' + e + ' étage(s) terminé(s) · équipement en recharge 24 h</span>' };
     }
@@ -562,17 +608,18 @@
     if (e.target.closest('#dialogue') && !e.target.closest('button') && finirTexte()) return;
     if (e.target.closest('button')) finirTexte(true);
     const b = e.target.closest('button'); if (!b || b.disabled) return;
+    if (b.dataset.act === 'soin') { const p = partie; choisirSoin(p, p.pv >= p.f.pvMax, cle => { if (partie === p) jouer({ dataset: { act: 'soin', cle } }); }); return; }
     if (b.dataset.act === 'tp' || b.dataset.act === 'pied') { sortieConfirmee(b.dataset.act, () => jouer(b)); return; }
     jouer(b);
   });
   const STATS_DE = { n: 0, deux: 0, brut: 0, v: Array(21).fill(0), b: Array(21).fill(0) };   // jets du Mage vus à l'écran (session)
   function jouer(b) {
     if (!partieAJour()) return;
-    const p = partie, n0 = p.log.length, pv0 = p.pv, po0 = p.po, s0 = ui.salleAffichee && ui.resultat ? ui.salleAffichee : p.salle(), i0 = p.i;
+    const p = partie; p.anim = []; const n0 = p.log.length, pv0 = p.pv, po0 = p.po, s0 = ui.salleAffichee && ui.resultat ? ui.salleAffichee : p.salle(), i0 = p.i;
     let act = b.dataset.act, cJet = null;
     if (b.dataset.choix != null) { const c = s0.choix[+b.dataset.choix]; cJet = c; const r = p.choisirScene(+b.dataset.choix); if (r && r.refuse) p.dire(r.refuse); act = 'choix'; }
     else switch (act) {
-      case 'attaquer': case 'soin': case 'fuir': p.agir(act); break;
+      case 'attaquer': case 'soin': case 'rage': case 'fuir': p.agir(act, b.dataset.cle); break;
       case 'fouiller': p.fouiller(); break;
       case 'passer': p.passerFouille(); break;
       case 'tp': p.utiliserTP(); break;
@@ -594,7 +641,7 @@
     const effets = []; if (p.pv !== pv0) effets.push([(p.pv > pv0 ? '+' : '') + (p.pv - pv0) + ' PV', p.pv > pv0 ? 'or' : 'ko']); if (p.po !== po0) effets.push(['+' + (p.po - po0) + ' PO', 'or']);
     let msgs = lignes.filter(l => !/d20 |^— Tour/.test(l)).slice(0, 6);
     if (illusion()) msgs = msgs.map(l => /Vous vous effondrez/.test(l) ? 'Vous vous effondrez… puis tout se brouille : l’illusion se dissipe.' : l);
-    if (act === 'attaquer' || act === 'soin' || (act === 'fuir' && !changeSalle)) { Son.coup(); const cr = $('creature'); if (cr) { cr.classList.remove('touche'); void cr.offsetWidth; cr.classList.add('touche'); } }
+    if (act === 'attaquer' || act === 'rage' || (act === 'fuir' && !changeSalle)) { Son.coup(); const cr = $('creature'); if (cr) { cr.classList.remove('touche'); void cr.offsetWidth; cr.classList.add('touche'); } }
     let fin;   // ce que l'écran montrera après le dé
     if (changeSalle && !(act === 'fouiller' && p.special)) fin = { texteFini: true, salleAffichee: s0, resultat: { plaque: s0.titre, texte: act === 'choix' ? s0.texte : '', ko: de ? !de.ok : p.pv < pv0, boss: !!(s0.gardien || s0.mimic) && s0.type === 'combat',
       jet: (cJet ? cJet.t + (de ? ' · ' : '') : '') + (de ? de.ligne.replace(/^.*? — /, '').replace(' (truqué)', '') : ''), verdict: de ? de.verdict : '', cl: de ? de.cl : 'or', msgs, effets } };
@@ -602,7 +649,8 @@
     if (fin.resultat && !fin.resultat.texte) fin.resultat.texte = msgs.shift() || '';
     // gardé tout de suite, AVANT l'animation du dé : le résultat est acquis, recharger la page ne permet pas de rejouer le jet
     prendreLignes(); DjCloud.modifie(); garderPartie(fin);
-    const appliquer = () => { ui = fin; sauver(); rPartie(); tutoEvent(act); };
+    const anims = p.anim.slice(); if (act === 'soin') Son.reussite();
+    const appliquer = () => { ui = fin; sauver(); rPartie(); animerSoins(anims); tutoEvent(act); };
     if (de) lancerDe(de, appliquer); else appliquer();
   }
 
@@ -675,7 +723,7 @@
         return '<button class="set' + (incompatible(s) ? ' incomp' : att ? '' : ' ok') + '" data-set="' + i + '">' + setIcone(s) + '<span>' + esc(s.nom) + '<small>' + (incompatible(s) ? 'incompatible' : att ? '⏳ ' + att + ' h' : 'disponible') + ' · ' + ids.length + ' obj.</small></span></button>'; }).join('') || '<span class="dim sm">' + (curseurSet === 'donjon' ? 'Enregistrez plusieurs équipements pour enchaîner les sorties sur l’Île Maudite.' : 'Aucun équipement rangé dans « ' + CAT_SET.find(c => c[0] === curseurSet)[1] + ' ». Enregistrez celui que vous portez, ou ajoutez cette catégorie à un équipement existant.') + '</span>') + '</div>'
       + '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn mini" data-act="set">+ Enregistrer cet équipement</button><button class="btn mini" data-act="vider">Tout retirer' + (nLk ? ' (sauf verrouillés)' : '') + '</button></div></div>'
       + '<div class="pane" id="porte"><h2>Équipement porté</h2><div class="equipe-liste">' + (lignes.map(([k, o]) => '<button class="eq-ligne" data-slot="' + k + '" style="--rc:' + RC[o.rarete] + '">' + img(o) + '<span class="n"><b>' + esc(o.nom) + '</b><span>' + NOM_SLOT(k) + ' · ' + o.rarete + (o.harmonisation !== false && !estBes(k) ? ' · H' : '') + (etatVu(o.id) ? ' · ' + etatVu(o.id) : '') + '</span></span><span class="bonus">'
-        + (k[0] === 'b' && k.length === 2 ? '' : bonusDe(o, k).map(b => '<span class="b-stat">' + b + '</span>').join('')) + o.quete.traits.map(t => '<span class="b-trait">' + T(t) + '</span>').join('') + '</span></button>').join('') || '<p class="dim sm">Touchez un emplacement pour équiper un objet.</p>') + '</div></div>';
+        + (k[0] === 'b' && k.length === 2 ? [soinLbl(o, k)].filter(Boolean) : bonusDe(o, k)).map(b => '<span class="b-stat">' + b + '</span>').join('') + o.quete.traits.map(t => '<span class="b-trait">' + T(t) + '</span>').join('') + '</span></button>').join('') || '<p class="dim sm">Touchez un emplacement pour équiper un objet.</p>') + '</div></div>';
   }
   $('e-mage').addEventListener('click', e => {
     if (enTuto) return;
@@ -749,7 +797,7 @@
     amulette: '<b>Amulette.</b> Donne des <b>PV</b> : 3 × sa puissance de rareté.',
     cape: '<b>Cape.</b> +1 DEF et du <b>JdS</b> (1, plus 1 par rareté au-delà de commune).',
     ceinture: '<b>Ceinture.</b> Donne des <b>PV</b> (2 × sa puissance de rareté) et +1 ATQ si elle est très rare ou mieux.',
-    besace: '<b>Besace (3 places).</b> Ne donne pas de statistiques : on y range ce qui sert pendant l’aventure (soins, parchemins, outils) et ses <b>traits</b> comptent pour les épreuves et les points faibles.'
+    besace: '<b>Besace (3 places).</b> Ne donne pas de statistiques : on y range ce qui sert pendant l’aventure (soins, parchemins, outils) et ses <b>traits</b> comptent pour les épreuves et les points faibles. Un objet qui soigne sert autant de fois que sa fiche le dit, à chaque sortie ou combat de Fosse (jamais dans l’Arène).'
   };
   AIDE_SLOT.anneau2 = AIDE_SLOT.anneau1;
   // où un objet est-il déjà porté ? (autre main, autre anneau, besace) → nom de l'emplacement ou null
@@ -777,7 +825,7 @@
         sauver(); fermer(); rMage();
       } });
     function rendreListe() {
-      $('f-liste').innerHTML = liste.filter(x => (!rars.size || rars.has(x.o.rarete)) && (!hf || (hf === 1) === (x.o.harmonisation !== false)) && (!q || x.o.nom.toLowerCase().includes(q) || x.o.quete.traits.map(T).join(' ').includes(q))).slice(0, 80).map(x => { const o = x.o, b = []; ['pv', 'atq', 'def', 'jds'].forEach(s => { if (x.a[s]) b.push((x.a[s] > 0 ? '+' : '') + x.a[s] + ' ' + s.toUpperCase()); }); if (x.a.de) b.push(x.a.de); const cd = cdVu(o.id);
+      $('f-liste').innerHTML = liste.filter(x => (!rars.size || rars.has(x.o.rarete)) && (!hf || (hf === 1) === (x.o.harmonisation !== false)) && (!q || x.o.nom.toLowerCase().includes(q) || x.o.quete.traits.map(T).join(' ').includes(q))).slice(0, 80).map(x => { const o = x.o, b = []; ['pv', 'atq', 'def', 'jds'].forEach(s => { if (x.a[s]) b.push((x.a[s] > 0 ? '+' : '') + x.a[s] + ' ' + s.toUpperCase()); }); if (x.a.de) b.push(x.a.de); const so = soinLbl(o, slot); if (so) b.push(so); const cd = cdVu(o.id);
         const ailleurs = o.id !== actuel ? porteOu(o.id) : null;
         return '<button class="ligne-obj' + (o.id === actuel ? ' equipe' : '') + (ailleurs ? ' ailleurs' : '') + (tropH(o.id) ? ' trop-h' : '') + '"' + (tropH(o.id) ? ' aria-disabled="true"' : '') + ' data-obj="' + o.id + '" style="--rc:' + RC[o.rarete] + '"><span class="lo-img">' + img(o) + (o.harmonisation !== false && !besace ? '<span class="h">H</span>' : '') + '</span><span class="n"><b style="color:var(--rc)">' + esc(o.nom) + '</b>' + (tropH(o.id) ? '<span class="lo-porte">refusé : 3 objets harmonisés déjà portés</span>' : ailleurs ? '<span class="lo-porte">déjà porté : ' + esc(ailleurs) + ' (il y sera retiré)</span>' : '') + '<span>' + (nbPossede(o.id) > 1 ? '×' + nbPossede(o.id) + ' · ' : '') + o.rarete + (o.harmonisation !== false && !besace ? ' · à harmoniser' : '') + (o.quete.traits.length ? ' · ' + o.quete.traits.map(T).join(', ') : '') + (etatVu(o.id) ? ' · ' + etatVu(o.id) : '') + '</span></span><span class="gain">' + (b.map(t => '<span>' + t + '</span>').join('') || '—') + '</span></button>'; }).join('') || '<p class="dim sm">Aucun objet.</p>';
     }
@@ -803,7 +851,7 @@
     const s = S.sets[i], objs = SL.map(k => s.eq[k]).filter(Boolean).concat(s.besace).map(id => byId[id]).filter(Boolean);
     const inc = incompatible(s);
     ouvrir(s.nom, '<div class="mpied haut"><button class="btn dng" data-suppr>Supprimer</button>' + (inc ? '' : '<button class="btn pri" data-equiper>Équiper</button>') + '</div>' + (inc ? '<p class="incomp-txt"><b>Équipement incompatible</b>' + (nbH(s.eq) > M.MAX_HARMO ? 'Il contient ' + nbH(s.eq) + ' objets harmonisés (H), alors que 3 sont permis au maximum.' : 'Il associe une arme à deux mains et un objet en main gauche.') + ' Il ne peut plus être équipé, seulement supprimé. Vos objets restent dans votre inventaire.</p>' : '<span class="lbl-m">Catégories</span>' + chipsCat(catsDe(s))) + (!inc && nbLk() ? '<p class="sm" style="color:var(--or2);margin:-4px 0 10px">Le charger remplace tout, même les emplacements verrouillés, et retire les verrous.</p>' : '') + '<div class="equipe-liste">' + SL.filter(k => s.eq[k] && byId[s.eq[k]]).map(k => [k, byId[s.eq[k]]]).concat(s.besace.filter(id => byId[id]).map((id, j) => ['b' + j, byId[id]])).map(([k, o]) => '<div class="eq-ligne" style="--rc:' + RC[o.rarete] + '">' + img(o) + '<span class="n"><b>' + esc(o.nom) + '</b><span>' + NOM_SLOT(k) + ' · ' + o.rarete + (o.harmonisation !== false && !estBes(k) ? ' · H' : '') + (etatVu(o.id) ? ' · ' + etatVu(o.id) : '') + '</span></span><span class="effets">'
-        + (k[0] === 'b' && k.length === 2 ? '' : bonusDe(o, k).map(b => '<span class="b-stat">' + b + '</span>').join('')) + (o.quete.traits || []).map(t => '<span class="b-trait">' + T(t) + '</span>').join('') + '</span></div>').join('') + '</div>'
+        + (k[0] === 'b' && k.length === 2 ? [soinLbl(o, k)].filter(Boolean) : bonusDe(o, k)).map(b => '<span class="b-stat">' + b + '</span>').join('') + (o.quete.traits || []).map(t => '<span class="b-trait">' + T(t) + '</span>').join('') + '</span></div>').join('') + '</div>'
       , {
       click: e => {
         const ct = e.target.closest('[data-cat]'); if (ct) { const c = catsDe(s).slice(), k = ct.dataset.cat, j = c.indexOf(k); if (j >= 0 && c.length > 1) c.splice(j, 1); else if (j < 0) c.push(k); s.cat = c; sauver();
@@ -834,7 +882,7 @@
       return '<div class="cd-ligne" style="--rc:' + RC[o.rarete] + '">' + img(o) + '<span class="n"><b>' + esc(o.nom) + '</b><span>⏳ ' + duree(DJ.prochaineMs(etat(), o.id, Date.now())) + (DJ.enRecharge(etat(), o.id, Date.now()) > 1 ? ' · ' + DJ.enRecharge(etat(), o.id, Date.now()) + ' copies épuisées (dernière : ' + duree(DJ.resteMs(etat(), o.id, Date.now())) + ')' : '') + (nbPossede(o.id) > DJ.enRecharge(etat(), o.id, Date.now()) ? ' · ' + (nbPossede(o.id) - DJ.enRecharge(etat(), o.id, Date.now())) + ' chargée(s)' : '') + (portes.has(o.id) ? ' · porté' : '') + (r ? ' · <em>accéléré ÷' + r + '</em>' : '') + '</span></span>'
         + (r ? '<span class="dim sm">en cours</span>' : '<span class="cd-btns"><button class="btn mini" data-rch="' + o.id + '|2"' + (S.po < p2 ? ' disabled' : '') + '>÷2 · ' + p2 + ' PO</button><button class="btn mini" data-rch="' + o.id + '|3"' + (S.po < p3 ? ' disabled' : '') + '>÷3 · ' + p3 + ' PO</button></span>') + '</div>'; };
     $('e-comptoir').innerHTML = ongletsC() + '<div class="scene-comptoir ciel-comptoir">' + G.decor('comptoir').replace('xMidYMax slice', 'xMidYMax meet') + '<div class="sc-titre"><h2>Comptoir de l’Intendance</h2><p>L’Intendance cède à ses mages ce qu’elle produit, contre l’or rapporté de l’Île Maudite.</p></div></div>'
-      + '<div class="etals">' + etal('fragment', 'fragment', '#22d3ee', 'Fragment de clé', '5 fragments = 1 clé.', S.fr) + etal('tp', 'tp', '#a78bfa', 'Parchemin de Téléportation', 'Quitter l’Île avec tout son butin.', S.tp) + etal('fiole', 'fiole', '#f87171', 'Fiole de soin', 'Soigne pendant une sortie sur l’Île.', S.fioles) + etal('appeau', 'appeau', '#4ade80', 'Appeau runique', 'Attire une famille de créatures.', S.appeaux) + '</div>'
+      + '<div class="etals">' + etal('fragment', 'fragment', '#22d3ee', 'Fragment de clé', '5 fragments = 1 clé.', S.fr) + etal('tp', 'tp', '#a78bfa', 'Parchemin de Téléportation', 'Quitter l’Île avec tout son butin.', S.tp) + etal('fiole', 'fiole', '#f87171', 'Fiole de soin', '+2d6+2 PV. Une seule emportée par sortie ou combat de Fosse.', S.fioles) + etal('appeau', 'appeau', '#4ade80', 'Appeau runique', 'Attire une famille de créatures.', S.appeaux) + '</div>'
       + '<div class="pane" style="margin-top:12px"><div style="display:flex;gap:12px;align-items:center"><div style="width:44px;height:44px;flex:0 0 44px">' + G.ICO.recharge(OR) + '</div><div style="flex:1"><h2 style="margin:0">Accélérer la recharge</h2><p class="dim sm">' + (enCd.length ? enCd.length + ' objet(s) en recharge. Chaque objet ne s’accélère qu’une fois ; un objet déjà accéléré garde son propre décompte.' : 'Aucun objet en recharge (seule l’Île Maudite épuise l’équipement).') + '</p></div></div>'
       + (enCd.length ? '<div class="lbl-m" style="margin-top:10px">Tout l’équipement porté' + (elig.length ? ' · ' + elig.length + ' objet(s)' : '') + '</div>' + (elig.length ? '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn" data-recharger="2"' + (S.po < c2 ? ' disabled' : '') + '>Temps ÷ 2 — ' + c2 + ' PO</button><button class="btn" data-recharger="3"' + (S.po < c3 ? ' disabled' : '') + '>Temps ÷ 3 — ' + c3 + ' PO</button></div>' : '<p class="dim sm">Rien à accélérer dans l’équipement porté.</p>')
         + '<div class="lbl-m" style="margin-top:12px">Objet par objet</div><div class="cd-liste">' + enCd.map(ligneCd).join('') + '</div>' : '') + '</div>'
@@ -1414,7 +1462,7 @@
       const ecartF = FO.ecart(fosseNiv, p);
       if (!e.entrainement && RG) { fosseAllies.filter(a => a.fp).forEach(a => RG.engager(a.fp.uid, monUid(), jour, fosseNiv, semF(), ecartF).catch(er => console.warn('[registre] engager', er && (er.code || er.message))));
         if (reg.ma) { reg.ma.meneur = (reg.ma.meneur || 0) + 1; majMaFiche(true); } }
-      fosse = { c: new FO.Combat(FO.bossDe(dj.id, fosseNiv, dj.meca), [{ nom: (ext.pseudo || 'Mage') + ' (vous)', f, joueur: true, app: apPub() }].concat(allies)), n: fosseNiv, jour, sous: null, file: [], ev: null, novice: fosseNiv === 0, entrainement: !!e.entrainement, rang: e.rang || 0, pnjCout: coutPnj(fosseNiv), notes: {}, ecart: FO.ecart(fosseNiv, p) };
+      fosse = { c: new FO.Combat(FO.bossDe(dj.id, fosseNiv, dj.meca), [{ nom: (ext.pseudo || 'Mage') + ' (vous)', f, joueur: true, app: apPub() }].concat(allies), null, e.entrainement ? { fiole: 1, offerte: true } : { fiole: fioleEmportee((lirePartie() || {}).p) }), n: fosseNiv, jour, sous: null, file: [], ev: null, novice: fosseNiv === 0, entrainement: !!e.entrainement, rang: e.rang || 0, pnjCout: coutPnj(fosseNiv), notes: {}, ecart: FO.ecart(fosseNiv, p) };
       Son.coup(); window.scrollTo(0, 0); Musique.piste('fosse'); Musique.tempo(1); Musique.jouer(); fileFosse(fosse.c.demarrer()); } });
   }
   // ---- COMBAT (v2, tour par tour) : scène « visual novel » qui change de couleur à chaque phase, ordre d'initiative, cartes d'équipe qui
@@ -1422,7 +1470,7 @@
   // Les évènements du moteur sont joués un par un (file) ; toucher la scène accélère.
   const COUP_F = { frappe: 'Frappe', charge: 'Charge ×2', balayage: 'Balayage', souffle: 'Souffle' };
   const PH_TEINTE = { 1: '#f5c08a', 2: '#fb923c', 3: '#f87171' };
-  const ACT_F = { attaquer: ['Attaquer', 'frapper le boss'], proteger: ['Protéger', 'prendre le coup d’un allié'], soigner: ['Soigner', 'un soin de la besace'], special: ['Attaque spéciale', 'avantage + 1 dé'] };
+  const ACT_F = { attaquer: ['Attaquer', 'frapper le boss'], proteger: ['Protéger', 'prendre le coup d’un allié'], soigner: ['Soigner', 'objet de soin ou fiole'], special: ['Attaque spéciale', 'avantage + 1 dé'] };
   // ---- RYTHME « visual novel » : les évènements du moteur sont regroupés en BULLES (une par tour de personnage) ; le texte s'écrit ;
   // 1er toucher = tout le texte d'un coup ; 2e toucher = bulle suivante. Mode Manuel ou Auto ×1 / ×2 / ×5 (bouton qui cycle, mémorisé).
   // Le joueur joue toujours ses tours lui-même : seul le défilement accélère. En ×5, les animations lourdes sont coupées.
@@ -1446,7 +1494,7 @@
     const x = lireCombat(); if (!x || !DjCloud.pret()) return false;
     try {
       if (x.f.verse && (x.f.jourReg || x.f.jour) !== DJ.jourCle(Date.now())) { oublierCombat(); return false; }   // déjà payé, écran de fin d'un autre jour
-      const C = M.rendre(x.c, x.f.arene ? AR.Duel : FO.Combat); if (!Array.isArray(x.f.file) || !(C.eq || C.j)) throw new Error('photo illisible');
+      const C = M.rendre(x.c, x.f.arene ? AR.Duel : FO.Combat); if (!Array.isArray(x.f.file) || !(C.eq || C.j)) throw new Error('photo illisible'); if (C.eq) C.convertir();
       fosse = Object.assign({}, x.f, { c: C, n_: x.n, garde: true, sous: null, obs: null, reprise: true, jingle: !!x.f.verse }); jourCombat();
       if (fosse.observait) { C.lu = true; fosse.observait = false; }   // rechargé pendant « Observer » : observation passée, ni bonus ni pénalité
       defisSel = fosse.arene ? 'arene' : 'fosse'; etapeSuivante(); toastCmd('Combat repris là où vous en étiez'); return true;
@@ -1471,7 +1519,7 @@
     fosse.etape = E; if (E.type === 'phase') Musique.tempo(E.evs[0].n);
     // vos dés d'abord (d20 d'attaque, d6 de recharge, d20 d'initiative), puis la bulle
     const moi = E.evs.find(e => (e.t === 'att' && e.src === 0 && !e.riposte) || (e.t === 'd6' && e.src === 0)), ji = E.type === 'init' ? E.evs[0].jets.find(j => j.k === 0) : null;
-    const montrer = () => { rDefis(); taperTexte(); };
+    const montrer = () => { rDefis(); taperTexte(); if (vitesseF !== 'x5' && !fosse.arene) { const rl = E.evs.find(e => e.t === 'releve'); if (rl) banReleve(document.querySelector('.fosse-vn .scene-fond'), rl.id, rl.v); if (E.evs.some(e => e.t === 'soin' && e.rage)) traitSang(document.querySelector('.fosse-cr'), document.querySelector('.carte-f.moi')); } };
     if (vitesseF === 'x5') { montrer(); return; }
     if (ji) { rDefis(); lancerDe({ des: [ji.d], n: ji.d, mode: '', crit: null, cl: 'ok', verdict: 'Initiative : ' + ji.d + (ji.bonus ? ' + ' + ji.bonus : '') + ' = ' + ji.total }, montrer); return; }
     if (moi && moi.t === 'att') { lancerDe({ des: moi.des, n: moi.d, mode: moi.mode, crit: moi.d === 20 ? 'ok' : moi.d === 1 ? 'ko' : null, cl: moi.touche ? 'ok' : 'ko', verdict: (moi.touche ? (moi.crit ? 'Critique ! ' : 'Touché ! ') + '−' + moi.deg + ' PV' : 'Raté') + ' · ' + moi.d + ' + ' + moi.atq + ' = ' + moi.total + ' contre DEF ' + moi.def }, montrer); return; }
@@ -1580,7 +1628,7 @@
     const de = faible ? M.plusUnDe(j.f.de) : j.f.de, suite = (faible ? ' · point faible' : '') + (resiste ? ' · il résiste : ÷2' : '');
     if (k === 'attaquer') return (faible ? 'avantage · ' : '') + 'd20+' + j.f.atq + ' pour toucher · ' + de + ' dégâts' + suite;
     if (k === 'special') return 'avantage · d20+' + j.f.atq + ' · ' + M.plusUnDe(de) + ' dégâts' + suite;
-    if (k === 'soigner') { const o = C.soinDispo && C.soinDispo(), SR = window.QuetesDonjon && QuetesDonjon.SOIN_RAR; return o ? esc(o.nom.length > 24 ? o.nom.slice(0, 23) + '…' : o.nom) + ' · ' + ((SR && SR[o.rarete]) || '2d6+2') + ' PV' : ACT_F[k][1]; }
+    if (k === 'soigner') { const n = M.nbSoins(C); return n + ' soin' + (n > 1 ? 's' : '') + ' · vous ou un allié'; }
     return ACT_F[k][1];
   }
   function combatFosse() {
@@ -1590,6 +1638,7 @@
     if (C.fin && !E) return finFosse();
     const qui = E ? E.qui : C.attente ? 0 : null;
     const coups = {}, soins = {}; evs.forEach(e => { if (e.t === 'att' && e.touche) coups[e.cib] = (coups[e.cib] || 0) + e.deg; if (e.t === 'soin') soins[e.cib] = (soins[e.cib] || 0) + e.v; if (e.t === 'etat' && e.deg) coups[e.cib] = (coups[e.cib] || 0) + e.deg; });
+    evs.forEach(e => { if (e.t === 'releve') soins[e.cib] = (soins[e.cib] || 0) + e.v; });
     const a = (ph && ph.a) || C.annonce, vise = (a.type === 'frappe' || a.type === 'charge') && EQ[a.cible] && !EQ[a.cible].ko ? a.cible : null, tous = a.type === 'balayage' || a.type === 'souffle';
     const cs = fosse.novice && C.attente && !E ? C.conseil() : null, col = PH_TEINTE[b.phase];
     const barre = (v, m) => '<div class="barre"><i style="transform:scaleX(' + Math.max(0, v / m).toFixed(3) + ')"></i></div>';
@@ -1616,7 +1665,7 @@
       const ok = cibleOk(m), tag = ok ? 'button' : 'div', garde = EQ.find(x => !x.ko && x.garde === m.i && x.i !== m.i);
       return '<' + tag + ' class="carte-f' + (m.joueur ? ' moi' : '') + (m.ko ? ' ko' : '') + (qui === m.i ? ' agit' : '') + (coups[m.i] ? ' touche' : '') + (soins[m.i] ? ' soigne' : '') + (vise === m.i || (tous && !m.ko) ? ' vise' : '') + (ok ? ' cible' : '') + (sous && !ok ? ' grise' : '') + '"' + (ok ? ' data-fc="' + m.i + '"' : '') + '>'
         + banHtml(m.app, 'ban-c') + '<b>' + esc(nomF(m)) + '</b>' + (m.app && m.app.t ? '<em class="titre-c">' + esc(m.app.t) + '</em>' : '') + barre(m.pv, m.pvMax) + '<small>' + (m.ko ? 'hors de combat' : m.pv + '/' + m.pvMax + ' PV') + '</small>'
-        + '<span class="etats"><i class="spe' + (m.spe ? ' pret' : '') + '" title="' + (m.spe ? 'attaque spéciale prête' : 'attaque spéciale : se recharge sur un 6 au d6') + '">✦</i>' + (garde ? '<i class="bouclier" title="protégé par ' + esc(nomF(garde)) + '">⛉</i>' : '') + (m.ordre ? '<i class="ordre-ic" title="ordre reçu">!</i>' : '') + (!m.joueur ? '<i class="fio" title="fiole de soin">' + m.fioles + '</i>' : '') + '</span>'
+        + '<span class="etats"><i class="spe' + (m.spe ? ' pret' : '') + '" title="' + (m.spe ? 'attaque spéciale prête' : 'attaque spéciale : se recharge sur un 6 au d6') + '">✦</i>' + (garde ? '<i class="bouclier" title="protégé par ' + esc(nomF(garde)) + '">⛉</i>' : '') + (m.ordre ? '<i class="ordre-ic" title="ordre reçu">!</i>' : '') + (!m.joueur ? '<i class="fio" title="fiole de soin">' + m.fioles + '</i>' : '') + (m.joueur && m.chant ? '<i class="chant" title="Loriot d’Or : encore ' + m.chant + ' chants">' + ICO_LORIOT + m.chant + '</i>' : '') + '</span>'
         + (coups[m.i] ? '<span class="flottant">−' + coups[m.i] + '</span>' : '') + (soins[m.i] ? '<span class="flottant vert">+' + soins[m.i] + '</span>' : '') + '</' + tag + '>'; }).join('') + '</div>';
     // --- la bulle (texte qui s'écrit) + rythme + musique ---
     const plaque = E ? (qui === 'B' ? b.nom : qui != null && EQ[qui] ? (qui === 0 ? 'Vous' : nomF(EQ[qui])) : E.type === 'phase' ? 'Phase ' + evs[0].n : E.type === 'init' ? 'Initiative' : 'La Fosse') : 'À vous';
@@ -1631,13 +1680,14 @@
           return '<button class="f-act ordre" data-fot="' + k + '"' + (dispo ? '' : ' disabled') + '><b>' + l + '</b></button>'; }).join('') + '<button class="btn large" data-fx>Annuler</button></div>';
       else if (sous) h += '<div class="f-actions">' + (sous.etape === 'qui' && sous.type === 'special' && EQ.filter(m => m.i > 0 && !m.ko && m.spe).length > 1 ? '<button class="f-act ordre large" data-fq="tous"><b>Les deux alliés</b></button>' : '') + '<button class="btn large" data-fx>Annuler</button></div>';
       else { const dispo = { attaquer: true, proteger: EQ.some(m => m.i > 0 && !m.ko), soigner: !!C.soinDispo(), special: moi.spe };
-        h += '<div class="f-actions">' + Object.keys(ACT_F).map(k => '<button class="f-act' + (cs && cs.a.type === k ? ' conseil' : '') + '" data-fa="' + k + '"' + (dispo[k] ? '' : ' disabled') + '><b>' + ACT_F[k][0] + '</b><small>' + (k === 'special' && !moi.spe ? 'se recharge sur un 6 au d6' : k === 'soigner' && !dispo.soigner ? 'aucun soin en besace' : detailF(k, moi, C)) + '</small>' + (cs && cs.a.type === k ? '<span class="badge-c">conseillé</span>' : '') + '</button>').join('')
-          + '<button class="f-act ordre large centre" data-fo' + (C.ordreDonne ? ' disabled' : '') + '><b>Ordre</b><small>' + (C.ordreDonne ? 'ordre donné pour ce tour' : 'les allié·es peuvent préférer leur stratégie') + '</small></button></div>'; }
+        h += '<div class="f-actions">' + Object.keys(ACT_F).map(k => '<button class="f-act' + (cs && cs.a.type === k ? ' conseil' : '') + '" data-fa="' + k + '"' + (dispo[k] ? '' : ' disabled') + '><b>' + ACT_F[k][0] + '</b><small>' + (k === 'special' && !moi.spe ? 'se recharge sur un 6 au d6' : k === 'soigner' && !dispo.soigner ? 'aucun soin restant' : detailF(k, moi, C)) + '</small>' + (cs && cs.a.type === k ? '<span class="badge-c">conseillé</span>' : '') + '</button>').join('')
+          + rageF(C, cs) + '<button class="f-act ordre large centre" data-fo' + (C.ordreDonne ? ' disabled' : '') + '><b>Ordre</b><small>' + (C.ordreDonne ? 'ordre donné pour ce tour' : 'les allié·es peuvent préférer leur stratégie') + '</small></button></div>'; }
     }
     // --- historique (fermé à chaque action) ---
     h += '<details class="journal-f"><summary>Historique</summary>' + C.log.slice(-40).map(l => '<div class="journal-l' + (/^— /.test(l) ? ' t' : '') + '">' + esc(l) + '</div>').join('') + '</details>';
     return '<article class="pane defi-pane fosse combat' + (x5 ? ' rapide' : '') + '">' + h + '</article>';
   }
+  function rageF(C, cs) { const s = C.f.soins.find(x => x.type === 'frappe'); if (!s) return ''; const n = C.charges[s.id] || 0; return '<button class="f-act rage large centre' + (cs && cs.a.type === 'rage' ? ' conseil' : '') + '" data-fa="rage"' + (n ? '' : ' disabled') + '><b>Frappe de Rage · ' + n + '</b><small>' + (n ? 'si elle touche : +' + s.de + ' dégâts, et autant de PV pour vous' : 'épuisée pour ce combat') + '</small></button>'; }
   // clics du combat
   function clicCombat(e) {
     const C = fosse && fosse.c; if (!C) return false;
@@ -1651,9 +1701,10 @@
     if (!C.attente) return !!e.target.closest('.fosse.combat');
     const jouer = act => { fosse.sous = null; fileFosse(C.jouer(act)); };
     const fa = e.target.closest('[data-fa]'); if (fa) { const k = fa.dataset.fa;
-      if (k === 'attaquer' || k === 'special') { jouer({ type: k }); return true; }
+      if (k === 'attaquer' || k === 'special' || k === 'rage') { jouer({ type: k }); return true; }
       if (k === 'proteger') { const ok = C.eq.filter(m => m.i > 0 && !m.ko); if (ok.length === 1) jouer({ type: k, cible: ok[0].i }); else { fosse.sous = { type: k, etape: 'cible', invite: 'Qui protéger ? Touchez un allié.' }; rDefis(); } return true; }
-      if (k === 'soigner') { fosse.sous = { type: k, etape: 'cible', invite: 'Qui soigner ? Touchez une carte.' }; rDefis(); return true; } }
+      if (k === 'soigner') { if (!C.eq.some(m => !m.ko && m.pv < m.pvMax)) { toastCmd('Toute l’équipe est en pleine forme.'); return true; }
+        choisirSoin(C, false, cle => { if (!fosse || fosse.c !== C || !C.attente) return; fosse.sous = { type: k, etape: 'cible', cle, invite: 'Qui soigner ? Touchez une carte.' }; rDefis(); }); return true; } }
     if (e.target.closest('[data-fo]')) { fosse.sous = { etape: 'ordre', invite: 'Quel ordre donner ?' }; rDefis(); return true; }
     if (e.target.closest('[data-fx]')) { fosse.sous = null; rDefis(); return true; }
     const fot = e.target.closest('[data-fot]'); if (fot) { const k = fot.dataset.fot;
@@ -1664,7 +1715,8 @@
       if (s.ordre && s.etape === 'qui') { if (s.type === 'special') { fosse.sous = null; fileFosse(C.ordonner({ type: 'special', qui: i })); return true; }
         fosse.sous = { type: s.type, etape: 'cible', ordre: true, qui: i, invite: (s.type === 'proteger' ? 'Qui ' + nomF(C.eq[i]) + ' doit-il protéger ?' : 'Qui ' + nomF(C.eq[i]) + ' doit-il soigner ?') }; rDefis(); return true; }
       if (s.ordre) { fosse.sous = null; fileFosse(C.ordonner({ type: s.type, qui: s.qui, cible: i })); return true; }
-      jouer({ type: s.type, cible: i }); return true; }
+      if (s.cle === 'fiole' && !C.offerte) { if (!combatAJour()) return true; S.fioles = Math.max(0, S.fioles - 1); sauver(); }   // la fiole achetée est bue
+      jouer({ type: s.type, cible: i, cle: s.cle }); return true; }
     return false;
   }
   // NOTES des compagnons mages : 5 PO par note (6 notes payées par jour) ; grisées à l'entraînement et en « écart »
@@ -1774,7 +1826,7 @@
       + col(x.nom, x.p || 0, x.cote || AR.COTE0, '<span>gravures : ' + nGrav + '</span><span>style : ' + (vu ? '<b>' + esc((AR.STYLES[x.style] || AR.STYLES.fougueux).nom) + '</b>' : '?') + '</span>', x.ecole) + '</div>'
       + (vu ? '' : '<button class="btn mini" data-espion style="display:block;margin:8px auto">Espionner · ' + AR.ESPION + ' Insignes<small style="display:block;color:var(--dim)">son style de combat et le détail de ses gravures</small></button>')
       + '<div class="infos" style="justify-content:center">' + (d.battu ? bulle('déjà battu aujourd’hui : victoire non classée', 'ko') : bulle('victoire : cote +' + cA.dA + ' · +' + T0.gain.v + ' Insignes', 'ok')) + bulle('défaite : cote ' + cD.dA + ' · +' + T0.gain.d + ' Insignes', '') + bulle('duel ' + (AR.journee(A, jour).n + 1) + '/' + AR.DUELS_JOUR, '') + '</div>'
-      + '<p class="dim sm">Trois manches, deux gagnantes. Un duel commencé se termine : si la page se ferme, vous le reprendrez là où il en était, sur cet appareil.</p>'
+      + '<p class="note-cd">Dans l’Arène, seul l’<b>élixir</b> soigne : les fioles et les objets de soin sont sans effet.</p><p class="dim sm">Trois manches, deux gagnantes. Un duel commencé se termine : si la page se ferme, vous le reprendrez là où il en était, sur cet appareil.</p>'
       + '<div class="mpied"><button class="btn" data-fermer>Annuler</button><button class="btn pri" data-payer="po"' + (e.payePO ? '' : ' disabled') + '>' + e.po + ' PO</button><button class="btn pri" data-payer="ins"' + (e.payeIns ? '' : ' disabled') + '>' + e.ins + ' Insigne' + (e.ins > 1 ? 's' : '') + '</button></div>',
       { remplace, click: ev => {
         if (ev.target.closest('[data-espion]')) { if ((etat().ins || 0) < AR.ESPION) { toastCmd('Il vous faut ' + AR.ESPION + ' Insignes.'); return; } etat().ins -= AR.ESPION; A.espions[uid + '_' + saisonA()] = 1; DJ.stat(etat(), 'arene.espion'); sauver(); Son.reussite(); defierA(uid, true); return; }

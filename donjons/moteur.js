@@ -60,6 +60,43 @@
     return out;
   }
 
+  // ---------- SOINS PAR OBJET (règles de l'utilisateur, 2026-12-16 : chaque objet suit sa fiche) ----------
+  // n = utilisations par sortie ou par combat de Fosse ; de (dés) ou pv (fixe). type : rien = menu « Soin » · frappe = attaque qui soigne d'autant
+  // · chant = soin passif, 1 par tour de combat, même PV pleins · releve = seul, à 0 PV · crit = seul, au coup critique. JAMAIS dans l'Arène.
+  // Première brique de la future « barre d'objets » : une ligne = un objet utilisable.
+  const SOIN_RAR = { C: '1d6+2', PC: '1d6+2', R: '2d6+2', TR: '3d6+3', L: '4d6+4', A: '4d6+4' }, FIOLE = '2d6+2';
+  const SOINS = {
+    'obj-0117': { n: 3, de: '2d6' }, 'obj-0385': { n: 1, de: '3d6+3' }, 'obj-0169': { n: 1, de: '1d4' }, 'obj-0222': { n: 1, de: '2d8' }, 'obj-0180': { n: 1, de: '6d4+6' },
+    'obj-0286': { n: 3, de: '2d10' }, 'obj-0206': { n: 2, de: '4d6+4' }, 'obj-0351': { n: 3, de: '4d6+4' }, 'obj-0439': { n: 1, de: '3d6+3' }, 'obj-0138': { n: 1, pv: 6 }, 'obj-0392': { n: 1, de: '2d8' },
+    'obj-0442': { n: 8, de: '3d6', type: 'frappe' }, 'obj-0243': { n: 12, de: '1d8', type: 'chant' }, 'obj-0440': { n: 1, de: '2d6', type: 'releve', av: true },
+    // portés ailleurs que dans la besace : 1 fois
+    'obj-0418': { n: 1, pv: 70 }, 'obj-0219': { n: 1, de: '5d8' }, 'obj-0044': { n: 1, de: '3d8' }, 'obj-0104': { n: 1, de: '2d8' }, 'obj-0193': { n: 1, de: '2d6' }, 'obj-0419': { n: 1, de: '1d8' },
+    'obj-0028': { n: 1, de: '2d4' }, 'obj-0427': { n: 1, de: '1d6' }, 'obj-0174': { n: 1, de: '1d4' }, 'obj-0205': { n: 1, pv: 12, type: 'crit' }, 'obj-0012': { n: 1, de: '1d4', type: 'releve' }, 'obj-0005': { n: 1, de: '1d4', type: 'releve' }
+  };
+  function soinDe(o, case_) {   // règle de soin d'un objet (null : il ne soigne pas) ; repli : objet de besace qui soigne sans règle écrite
+    const s = SOINS[o.id] || (case_ === 'besace' && (o.effets || []).some(e => e.k === 'soin') ? { n: 1, de: SOIN_RAR[o.rarete] } : null);
+    return s ? Object.assign({ id: o.id, nom: o.nom }, s) : null;
+  }
+  const soinTxt = s => s.pv ? s.pv + ' PV' : s.de + ' PV', soinMoyen = s => s.pv || deMoyen(s.de), soinJet = (s, rng) => s.pv || lancer(s.de, rng);
+  // charges du départ : { id: n }
+  const chargesDe = f => { const c = {}; (f.soins || []).forEach(s => { c[s.id] = s.n; }); return c; };
+  // menu « Soin » : objets (type vide), fiole emportée, fioles trouvées. p = { f, charges, fioles, offerte, potions }
+  function menuSoins(p) {
+    const L = p.f.soins.filter(s => !s.type).map(s => ({ cle: s.id, nom: s.nom, reste: p.charges[s.id] || 0, max: s.n, txt: soinTxt(s), moy: soinMoyen(s), objet: true }));
+    if (p.fiolesDepart) L.push({ cle: 'fiole', nom: p.offerte ? 'Fiole offerte' : 'Fiole de soin', reste: p.fioles || 0, max: p.fiolesDepart, txt: FIOLE + ' PV', moy: deMoyen(FIOLE) });
+    if (p.potions) L.push({ cle: 'trouvee', nom: 'Fiole trouvée', reste: p.potions, max: p.potions, txt: FIOLE + ' PV', moy: deMoyen(FIOLE) });
+    return L;
+  }
+  const nbSoins = p => menuSoins(p).reduce((n, x) => n + x.reste, 0);
+  // consomme un soin (cle ; sans clé : fiole trouvée, puis objet, puis fiole emportée) → { cle, nom, v } ou null
+  function prendreSoin(p, cle, rng) {
+    const L = menuSoins(p).filter(x => x.reste > 0), x = cle ? L.find(y => y.cle === cle) : (L.find(y => y.cle === 'trouvee') || L[0]); if (!x) return null;
+    if (x.objet) { p.charges[x.cle]--; return { cle: x.cle, nom: x.nom, v: soinJet(p.f.soins.find(s => s.id === x.cle), rng) }; }
+    if (x.cle === 'fiole') p.fioles--; else p.potions--; return { cle: x.cle, nom: x.nom, v: lancer(FIOLE, rng) };
+  }
+  // objet à effet encore chargé, le plus fort d'abord
+  const soinPret = (p, type) => p.f.soins.filter(s => s.type === type && (p.charges[s.id] || 0) > 0).sort((a, b) => soinMoyen(b) - soinMoyen(a))[0] || null;
+
   // Fiche complète : equip = { main: obj, main_g: obj, …, besace: [obj, obj, obj] } ; rang 0-9 ; ecole 'div'…
   function fiche(equip, rang, ecole, ecole2) {   // ecole2 (v2.a3.68) : seconde école du Grimoire, +2 aux épreuves de son école (la spécialité, elle, donne l'avantage)
     const f = Object.assign({}, BASE, { de: '1d4', traits: new Set(), harmo: 0, rang: rang || 0, ecole: ecole || null, ecole2: (ecole2 && ecole2 !== ecole) ? ecole2 : null, erreurs: [], soins: [] });
@@ -75,7 +112,7 @@
       const a = apport(o, s);
       f.pv += a.pv; f.atq += a.atq; f.def += a.def; f.jds += a.jds; if (a.de) f.de = a.de;
       ((o.quete && o.quete.traits) || []).forEach(t => f.traits.add(t));
-      if (s === 'besace' && (o.effets || []).some(e => e.k === 'soin')) f.soins.push(o);
+      const so = soinDe(o, s); if (so) { const d = f.soins.find(x => x.id === so.id); if (d) d.n += so.n; else f.soins.push(so); }   // deux exemplaires : leurs charges s'ajoutent
     });
     if (f.harmo > MAX_HARMO) f.erreurs.push('trop d\'objets harmonisés (' + f.harmo + '/' + MAX_HARMO + ') : seuls les ' + MAX_HARMO + ' plus forts comptent');
     if ((equip.besace || []).filter(Boolean).length > BESACE) f.erreurs.push('besace : 3 places');
@@ -146,6 +183,6 @@
   const photo = o => JSON.stringify(Object.assign({}, o, { rng: undefined, log: (o.log || []).slice(-60) }), (k, v) => v instanceof Set ? { _set: Array.from(v) } : typeof v === 'function' ? undefined : v);
   function rendre(txt, Classe, rng) { const o = JSON.parse(txt, (k, v) => v && typeof v === 'object' && Array.isArray(v._set) ? new Set(v._set) : v); return Object.assign(Object.create(Classe.prototype), o, { rng: rng || Math.random }); }
 
-  root.QuetesMoteur = { photo, rendre, PUISS, DES, BASE, MAX_HARMO, BESACE, SLOTS, emplacements, apport, dormants, fiche, lancer, d20, test, proba, deMoyen, plusUnDe, equiperAuMieux, collection, TAUX, FORCE };
+  root.QuetesMoteur = { SOINS, SOIN_RAR, FIOLE, soinDe, soinTxt, soinMoyen, soinJet, chargesDe, menuSoins, nbSoins, prendreSoin, soinPret, photo, rendre, PUISS, DES, BASE, MAX_HARMO, BESACE, SLOTS, emplacements, apport, dormants, fiche, lancer, d20, test, proba, deMoyen, plusUnDe, equiperAuMieux, collection, TAUX, FORCE };
   if (typeof module !== 'undefined') module.exports = root.QuetesMoteur;
 })(typeof window !== 'undefined' ? window : globalThis);

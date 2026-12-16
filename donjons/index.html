@@ -661,6 +661,26 @@ html.perf-lite .fosse-cr.agit,html.perf-lite .fosse-cr.touche,html.perf-lite .ca
 .f-act.centre{align-items:center;text-align:center}
 .flottant{font-size:26px;animation-duration:1.8s} .carte-f .flottant{font-size:20px;top:-6px} @keyframes flotte{0%{opacity:0;transform:translate(-50%,8px) scale(.8)}15%{opacity:1;transform:translate(-50%,0) scale(1.15)}30%{transform:translate(-50%,-4px) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-30px)}}
 .fosse-cr.agit{animation-duration:.8s} .fosse-cr.touche,.carte-f.touche{animation-duration:.7s}
+/* ---- SOINS (menu, Frappe de Rage, Loriot, Source) ---- */
+.soins-m{display:grid;gap:7px;margin:4px 0 8px}
+.soin-l{display:flex;align-items:center;gap:11px;width:100%;padding:9px 11px;border-radius:14px;text-align:left;color:var(--tx,#e2e8f0);background:linear-gradient(120deg,rgba(74,222,128,.07),rgba(0,0,0,.22));border:1px solid rgba(134,239,172,.28);transition:border-color var(--t),transform .12s}
+button.soin-l:active{transform:scale(.985)} button.soin-l:hover:not(:disabled){border-color:rgba(134,239,172,.7)} .soin-l:disabled,.soin-l.vide{opacity:.45}
+div.soin-l{background:rgba(255,255,255,.02);border-color:var(--bd)}
+.soin-l .s-ic{flex:0 0 42px;height:42px;display:grid;place-items:center} .soin-l .s-ic img{width:42px;height:42px;border-radius:11px;border:1px solid var(--rc);background:var(--surf);display:block} .soin-l .s-ic svg{width:34px;height:34px}
+.soin-l .s-n{flex:1;min-width:0} .soin-l .s-n b{display:block;font:700 13.5px Inter} .soin-l .s-n small{display:block;margin-top:2px;font-size:11px;line-height:1.35;color:var(--dim)} .soin-l em{font-style:normal;font-weight:800;color:#86efac}
+.soin-l .s-q{text-align:right;font:900 19px Cinzel,serif;color:#fde68a} .soin-l .s-q small{display:block;font:600 10px Inter;color:var(--dim)}
+.actions .btn{padding-left:6px;padding-right:6px} .actions [data-act=soin]{white-space:nowrap} .btn.rage{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:1px;padding:8px} .btn.rage small{font-size:10.5px;font-weight:500;color:#fda4af}
+.btn.rage,.f-act.rage{color:#fecaca;border-color:rgba(244,63,94,.6);background:linear-gradient(180deg,rgba(159,18,57,.42),rgba(40,6,16,.6))} .f-act.rage small{color:#fda4af}
+.loriot{width:15px;height:15px;vertical-align:-3px;margin-right:3px} .chant{color:#fde68a;font-weight:800;margin-left:8px} .carte-f .etats i.chant{margin-left:0;font-style:normal;font-size:10px;width:auto;min-width:0;padding:0 5px 0 3px;border-radius:99px;display:inline-flex;align-items:center;white-space:nowrap;color:#fde68a;border-color:rgba(251,191,36,.5)} .etats .chant .loriot{width:12px;height:12px;margin-right:1px}
+#partie .hud .pv{position:relative} .flottant.fl-soin{white-space:nowrap} #partie .hud .fl-soin{top:22px;font-size:22px} .fl-soin .loriot{width:22px;height:22px;vertical-align:-4px}
+.trait-sang{position:fixed;inset:0;z-index:60;pointer-events:none} .trait-sang path{fill:none;stroke-linecap:round;stroke-dasharray:26 100;stroke-dashoffset:26;animation:sang 1s cubic-bezier(.5,0,.3,1) forwards}
+.trait-sang .ts1{stroke:#be123c;stroke-width:7;opacity:.5} .trait-sang .ts2{stroke:#fecdd3;stroke-width:2} .trait-sang .ts3{fill:none;stroke:#86efac;stroke-width:2;opacity:0;transform-box:fill-box;transform-origin:center;animation:sang3 .5s .75s ease-out forwards}
+@keyframes sang{to{stroke-dashoffset:-100}} @keyframes sang3{0%{opacity:.9;transform:scale(.3)}100%{opacity:0;transform:scale(2)}}
+.releve-ban{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center;pointer-events:none;background:radial-gradient(circle at 50% 55%,rgba(56,120,170,.82),rgba(6,10,24,.9) 66%);animation:relv 2.6s ease forwards}
+.releve-ban img{width:64px;height:64px;position:relative;z-index:1;filter:brightness(1.5) drop-shadow(0 0 10px #7dd3fc);animation:relvi 1s cubic-bezier(.2,1.4,.4,1)} .releve-ban b{font:900 26px Cinzel,serif;color:#fde68a;text-shadow:0 2px 10px #000} .releve-ban small{font:700 12px Inter;color:#bae6fd;text-shadow:0 1px 4px #000}
+.releve-ban .onde{position:absolute;left:50%;top:50%;width:110px;height:110px;margin:-55px;border-radius:50%;border:2px solid rgba(186,230,253,.8);animation:onde 1.5s ease-out infinite} .releve-ban .o2{animation-delay:.5s}
+@keyframes relv{0%{opacity:0}12%,78%{opacity:1}100%{opacity:0}} @keyframes relvi{0%{transform:translateY(34px) scale(.4)}100%{transform:none}} @keyframes onde{0%{opacity:.9;transform:scale(.4)}100%{opacity:0;transform:scale(2.6)}}
+@media (prefers-reduced-motion:reduce){.releve-ban img,.releve-ban .onde{animation:none}}
 .fosse.rapide .fosse-cr,.fosse.rapide .carte-f,.fosse.rapide .phase-ban,.fosse.rapide .debut-ban,.fosse.rapide .debut-ban .jets span{animation:none!important} .fosse.rapide .flottant{animation-duration:.6s}
 .d6{width:96px;height:96px} .de.lance:not(.fini) .d6{animation:d6roule .9s ease-out} @keyframes d6roule{0%{transform:translateY(-40px) rotate(-200deg)}60%{transform:translateY(6px) rotate(20deg)}100%{transform:none}}
 /* Fosse : bulle de hauteur fixe (3 lignes), bouton de vitesse à largeur fixe, bannière de phase qui reste (manuel), filtre H */

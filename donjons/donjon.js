@@ -196,14 +196,15 @@
     return s;
   }
 
-  const SOIN_RAR = { C: '1d6+2', PC: '1d6+2', R: '2d6+2', TR: '3d6+3', L: '4d6+4', A: '4d6+4' };
+  const SOIN_RAR = M.SOIN_RAR;
 
   // ---------- Partie ----------
   function Partie(f, rng, donjon, opts) {
     opts = opts || {};
     this.f = f; this.rng = rng || Math.random; this.d = donjon || entrainement(); this.pv = f.pvMax; this.i = 0; this.flags = {}; this.alerte = 0;
     this.log = []; this.fin = null; this.partielle = false; this.utilises = new Set(); this.combat = null; this.gardienAtteint = false; this.immortel = false;
-    this.stats = { tours: [], jets: 0, reussis: 0 }; this.degatsInfliges = 0; this.po = 0; this.butins = []; this.potions = opts.fioles || 0; this.fiolesDepart = this.potions;
+    this.stats = { tours: [], jets: 0, reussis: 0 }; this.degatsInfliges = 0; this.po = 0; this.butins = []; this.potions = 0;   // fioles TROUVÉES (perdues à la fin)
+    this.fioles = opts.fioles || 0; this.fiolesDepart = this.fioles; this.offerte = !!opts.offerte; this.charges = M.chargesDe(f); this.anim = [];   // fiole emportée (gardée si non bue) ; charges des objets de soin ; anim = soins à montrer
     this.tp = opts.tp || 0; this.tpDepart = this.tp; this.enRetour = false; this.taxe = 0;
     this.opts = opts; this.appeau = opts.appeau || null; this.albinosForce = !!opts.albinosForce; this.rencontres = [];
     if (this.d.infini) this.d.salles = [salleInfini(this.d, 0)];
@@ -237,6 +238,8 @@
   Partie.prototype.blesser = function (n) {
     if (n < 0 && this.immortel) { this.dire('(testeur : PV infinis, ' + n + ' ignoré)'); return; }
     this.pv = Math.max(0, Math.min(this.f.pvMax, this.pv + n));
+    if (this.pv === 0 && n < 0) { const s = M.soinPret(this, 'releve');   // objet qui relève à 0 PV : un seul par chute, le plus fort d'abord
+      if (s) { this.charges[s.id]--; const v = this.pv = Math.min(this.f.pvMax, M.soinJet(s, this.rng)); if (s.av) this.flags.avProchain = true; this.anim.push({ k: 'releve', v, id: s.id }); this.dire('Vous tombez… mais ' + s.nom + ' vous relève : +' + v + ' PV' + (s.av ? ', avantage à votre prochain jet !' : ' !')); return; } }
     if (this.pv === 0) { this.fin = 'echec'; this.dire('Vous vous effondrez. La sortie s\'arrête là (votre collection ne bouge pas).'); }
   };
   Partie.prototype.entrer = function () { const s = this.salle(); if (s.gardien) this.gardienAtteint = true; if (s.type === 'combat') this.ouvrirCombat(s); };
@@ -298,7 +301,9 @@
     if (s.gardien && this.flags.surprise) { this.dire('Vous attaquez par surprise !'); this.attaquer(true); }
   };
   Partie.prototype.cible = function () { return this.combat.ens.find(e => e.pv > 0); };
-  Partie.prototype.attaquer = function (gratuit) {
+  Partie.prototype.soigner = function (v) { const a = this.pv; this.pv = Math.min(this.f.pvMax, this.pv + v); return this.pv - a; };
+  // frappe = objet « frappe » (Marque de la Rage Rouge) : si le coup touche, dégâts en plus et autant de PV rendus ; raté = charge gardée
+  Partie.prototype.attaquer = function (gratuit, frappe) {
     const c = this.combat, e = this.cible(); if (!e) return;
     if (c.agrippe && !gratuit) { c.agrippe = false; this.dire('Vous êtes agrippé : pas d\'attaque ce tour.'); return; }
     const faible = (e.faiblesse || []).some(t => this.f.traits.has(t));
@@ -309,8 +314,13 @@
     let deg = 0;
     // RÉSISTANCE : si le Mage n'exploite aucune faiblesse mais porte un trait auquel la créature résiste, dégâts divisés par 2
     const resiste = !faible && (e.resistances || []).some(t => this.f.traits.has(t));
-    if (touche) { deg = M.lancer(faible ? M.plusUnDe(this.f.de) : this.f.de, this.rng); if (r.d === 20) deg *= 2; if (resiste) deg = Math.max(1, Math.floor(deg / 2)); e.pv = Math.max(0, e.pv - deg); }
-    this.dire('Attaque sur ' + e.nom + ' — d20 ' + (r.des.length > 1 ? '[' + r.des.join(', ') + '] ' + r.mode + ' → ' + r.d : r.d + (r.mode ? ' (' + r.mode + ')' : '')) + ' + ' + this.f.atq + ' = ' + total + ' contre DEF ' + e.def + ' : ' + (touche ? deg + ' dégâts' + (faible ? ' (point faible !)' : resiste ? ' (elle résiste !)' : '') + (e.pv === 0 ? ', vaincu' : '') : 'raté'));
+    if (touche) { deg = M.lancer(faible ? M.plusUnDe(this.f.de) : this.f.de, this.rng); if (r.d === 20) deg *= 2; if (resiste) deg = Math.max(1, Math.floor(deg / 2)); }
+    const rage = touche && frappe && this.charges[frappe.id] > 0 ? M.soinJet(frappe, this.rng) : 0; if (rage) { this.charges[frappe.id]--; deg += rage; }
+    if (touche) e.pv = Math.max(0, e.pv - deg);
+    this.dire((rage ? 'Frappe de Rage' : 'Attaque') + ' sur ' + e.nom + ' — d20 ' + (r.des.length > 1 ? '[' + r.des.join(', ') + '] ' + r.mode + ' → ' + r.d : r.d + (r.mode ? ' (' + r.mode + ')' : '')) + ' + ' + this.f.atq + ' = ' + total + ' contre DEF ' + e.def + ' : ' + (touche ? deg + ' dégâts' + (faible ? ' (point faible !)' : resiste ? ' (elle résiste !)' : '') + (e.pv === 0 ? ', vaincu' : '') : 'raté'));
+    if (rage) { const g = this.soigner(rage); this.anim.push({ k: 'rage', v: rage, g, id: frappe.id }); this.dire('Votre marque boit sa force : −' + rage + ' PV pour elle, ' + (g ? '+' + g + ' PV pour vous.' : 'mais vous êtes déjà en pleine forme.')); }
+    const cr = touche && r.d === 20 && M.soinPret(this, 'crit');   // Faux du Glas Muet : le critique rend des PV
+    if (cr) { this.charges[cr.id]--; const v = M.soinJet(cr, this.rng); this.soigner(v); this.anim.push({ k: 'soin', v, id: cr.id }); this.dire(cr.nom + ' se nourrit du coup critique : +' + v + ' PV.'); }
     const et = touche && e.pv > 0 && ET() ? ET().infliger(e, this.f.etatsSrc, this.rng) : null;
     if (et) this.dire(ET().txtInflige(e.nom, et.k) + ' (' + ET().nom(et.k).toLowerCase() + ')');
     if (touche && e.pv === 0 && e.cid && this.opts.onVictoire) this.opts.onVictoire(e.cid, !!e.albinos);
@@ -362,24 +372,26 @@
       this.suivante();
     }
   };
-  // action : 'attaquer' | 'soin' | 'fuir'
-  Partie.prototype.agir = function (action) {
-    const c = this.combat; if (!c || this.fin) return; c.tour++;
+  // action : 'attaquer' | 'soin' (cle : objet, 'fiole' ou 'trouvee') | 'rage' | 'fuir'
+  Partie.prototype.agir = function (action, cle) {
+    const c = this.combat; if (!c || this.fin) return; c.tour++; this.anim = [];
     this.dire('— Tour ' + c.tour + ' —');
     if (action === 'soin') {
-      const o = this.f.soins.find(x => !this.utilises.has(x.id));
-      if (!o && this.potions > 0) { this.potions--; const h = M.lancer('2d6+2', this.rng); this.pv = Math.min(this.f.pvMax, this.pv + h); this.dire('Vous buvez une fiole trouvée en route : +' + h + ' PV.'); }
-      else if (o) { this.utilises.add(o.id); const h = M.lancer(SOIN_RAR[o.rarete], this.rng); this.pv = Math.min(this.f.pvMax, this.pv + h); this.dire('Vous utilisez ' + o.nom + ' : +' + h + ' PV' + (this.d.infini ? ' (objet bloqué 24 h, jamais perdu).' : '.')); }
+      const x = M.prendreSoin(this, cle, this.rng);
+      if (x) { this.soigner(x.v); this.anim.push({ k: 'soin', v: x.v, id: x.cle });
+        this.dire((x.cle === 'trouvee' ? 'Vous buvez une fiole trouvée en route' : x.cle === 'fiole' ? 'Vous buvez votre fiole de soin' : 'Vous utilisez ' + x.nom) + ' : +' + x.v + ' PV.'); }
       else this.attaquer();
     } else if (action === 'fuir') {
       const r = M.test(this.f, { jet: 'jds', dd: 12 }, this.rng);
       this.dire('Fuite — d20 ' + txtDes(r) + ' + ' + r.mod + ' = ' + r.total + ' contre DD 12 : ' + (r.ok ? 'réussite, vous décrochez' : 'échec'));
       if (r.ok) { this.partielle = true; this.stats.tours.push({ g: false, n: c.tour }); this.suivante(); return; }
-    } else this.attaquer();
+    } else this.attaquer(false, action === 'rage' ? M.soinPret(this, 'frappe') : null);
     if (this.cible()) this.riposte();
+    const ch = !this.fin && M.soinPret(this, 'chant');   // Loriot d'Or : il chante à chaque tour de combat, même PV pleins
+    if (ch) { this.charges[ch.id]--; const v = M.soinJet(ch, this.rng), g = this.soigner(v); this.anim.push({ k: 'chant', v: g, id: ch.id }); this.dire('Le loriot d’or chante : ' + (g ? '+' + g + ' PV.' : 'vous êtes déjà en pleine forme.')); }
     this.finTour();
   };
-  Partie.prototype.soinDispo = function () { return this.potions > 0 || this.f.soins.some(x => !this.utilises.has(x.id)); };
+  Partie.prototype.soinDispo = function () { return M.nbSoins(this) > 0; };
   // Récompense : réussite / partielle ; échec = 1 fragment si le gardien a été atteint (quotidien), 0 sinon
   // ---------- Sortie de l'infini (gold sink + risque) ----------
   // Parchemin de TP : sortie immédiate avec TOUT le butin (hors combat). Remonter à pied : gratuit, mais risque de rencontre
@@ -412,14 +424,17 @@
   const ensembles = (k, v) => v instanceof Set ? { _set: Array.from(v) } : typeof v === 'function' ? undefined : v;
   const rendreEns = (k, v) => v && typeof v === 'object' && Array.isArray(v._set) ? new Set(v._set) : v;
   Partie.prototype.photo = function () {
-    const o = Object.assign({}, this, { rng: undefined, opts: undefined, log: [], _lu: 0 });   // le journal affiché est dans _journal (app.js)
+    const o = Object.assign({}, this, { rng: undefined, opts: undefined, anim: [], log: [], _lu: 0 });   // le journal affiché est dans _journal (app.js)
     o.d = Object.assign({}, this.d, { rng: undefined, pool: undefined, salles: this.d.salles.map((s, j) => j < this.i ? 0 : s) });   // salles passées : inutiles
     return JSON.stringify(o, ensembles);
   };
   Partie.reprendre = function (txt, opts) {
     const o = JSON.parse(txt, rendreEns), p = Object.create(Partie.prototype); Object.assign(p, o);
     if (!p.f || !(p.f.traits instanceof Set) || !(p.utilises instanceof Set) || !p.d || !Array.isArray(p.d.salles) || (!p.fin && !p.salle())) throw new Error('photo illisible');
-    p.rng = (opts && opts.rng) || Math.random; p.opts = opts || {};
+    if (!p.charges) {   // sortie commencée avant les soins par objet (2026-12-16) : anciennes fiches et anciennes fioles converties
+      p.f.soins = (p.f.soins || []).map(o => M.soinDe(o, 'besace')).filter(Boolean); p.charges = M.chargesDe(p.f); p.f.soins.forEach(x => { if (p.utilises.has(x.id)) p.charges[x.id]--; });
+      p.fioles = Math.min(p.fiolesDepart || 0, p.potions || 0); p.potions = (p.potions || 0) - p.fioles; }
+    p.anim = []; p.rng = (opts && opts.rng) || Math.random; p.opts = opts || {};
     if (p.d.infini) { p.d.rng = Math.random; p.d.pool = ILE.filter(x => x.type !== 'combat'); }
     return p;
   };
@@ -446,6 +461,7 @@
     return best;
   }
   function actionCombat(p) {
+    if (p.pv <= p.f.pvMax * 0.75 && M.soinPret(p, 'frappe') && !p.combat.agrippe) return 'rage';
     if (p.pv <= p.f.pvMax * 0.35 && p.soinDispo()) return 'soin';
     if (p.pv <= 3 && !p.salle().gardien) return 'fuir';
     return 'attaquer';
