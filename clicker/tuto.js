@@ -79,7 +79,7 @@ const Tuto = (() => {
     addEventListener("keydown", ev => { if (!d.classList.contains("on")) return; if (ev.key === "Escape") stop(false); else if (ev.key === "ArrowRight" || ev.key === "Enter") { ev.preventDefault(); i++; montrer(); } else if (ev.key === "ArrowLeft" && i > 0) { i--; montrer(); } });
     if (typeof Nav !== "undefined") Nav.add("tutoG", { open: () => d.classList.contains("on"), close: () => stop(false) });
   };
-  const lancer = f => { init(); L = ETAPES(); i = 0; fin = f || null; scrollTo(0, 0); montrer(); };
+  const lancer = f => { init(); try { Passives.replier("V", false); Passives.replier("G", false); } catch (e) {} L = ETAPES(); i = 0; fin = f || null; scrollTo(0, 0); montrer(); };
   const fait = () => { let l = 0; try { l = localStorage.getItem(LK) === "1"; } catch (e) {} return !!(S.tutoG || l); };
   return { lancer, fait, actif: () => !!el() && el().classList.contains("on") };
 })();

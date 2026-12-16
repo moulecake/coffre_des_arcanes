@@ -313,7 +313,7 @@
       + '<div class="infos"><span class="tag or">' + rec + '</span>' + (S.mode === 'infini' ? '<span class="tag ko">équipement en recharge 24 h au retour</span>' : '<span class="tag vio">équipement surchargé : rien ne s’épuise</span>') + '</div>'
       + '<div class="pane" style="background:rgba(0,0,0,.2);margin-bottom:12px;padding:10px"><div class="mini-mage"><div class="vignettes">' + (vign || '<span class="dim sm">Aucun objet équipé.</span>') + '</div><div class="mini-stats"><span>' + f.pvMax + '<small>PV</small></span><span>+' + f.atq + '<small>ATQ</small></span><span>' + f.def + '<small>DEF</small></span><span>+' + f.jds + '<small>JdS</small></span></div></div>'
       + '<div style="margin-top:8px;text-align:right"><button class="btn mini" data-nav-to="mage">Préparer mon Mage ›</button></div></div>'
-      + '<button class="cta" id="b-partir"' + (err ? ' disabled' : '') + '>Partir</button><p class="erreur">' + esc(err) + '</p></article>'
+      + '<button class="cta" id="b-partir"' + (err ? ' disabled' : '') + '>Entrer</button><p class="erreur">' + esc(err) + '</p></article>'
       + tableauCommandes(C);
   }
   // ---------------- COMMANDES DE L'ACADÉMIE (tableau des Tours) ----------------

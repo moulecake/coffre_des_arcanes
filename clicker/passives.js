@@ -38,8 +38,29 @@ const Passives = (() => {
     S[cur] -= c; bpOk()[b.id] = k + 1; cc = null; Stats.add("tier", 1); Stats.addIn("tierB", b.id, 1); Stats.ms("tier");
     try { sfx("gold"); } catch (e) {} save(); update();
   };
+  // REPLI des auxiliaires (demande d'un joueur, 2026-12-16) : le titre replie / déplie la liste pour garder les sorts sous la main.
+  // Au retour sur la page la liste est dépliée, SAUF si le cadenas (visible seulement une fois repliée) est fermé : réglage local à l'appareil.
+  // Le cadenas pulse tant qu'un palier atteint n'est pas acheté.
+  const LKR = s => CHANNEL.lsk("ck-repli-" + s), verr = s => { try { return localStorage.getItem(LKR(s)) === "1"; } catch (e) { return false; } };
+  const CADENAS = s => "<svg viewBox='0 0 24 24' aria-hidden='true'><defs><linearGradient id='cdg" + s + "' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#fff1b0'/><stop offset='.55' stop-color='#d4af37'/><stop offset='1' stop-color='#7a5a14'/></linearGradient></defs>" +
+    "<path class='cd-anse' d='M7.8 11V7.9a4.2 4.2 0 0 1 8.4 0V11' fill='none' stroke='url(#cdg" + s + ")' stroke-width='1.9' stroke-linecap='round'/>" +
+    "<rect x='5' y='10.6' width='14' height='10.4' rx='2.6' fill='#171030' stroke='url(#cdg" + s + ")' stroke-width='1.3'/><path d='M7.4 13h9.2' stroke='rgba(255,241,176,.28)' stroke-width='.8' stroke-linecap='round'/>" +
+    "<circle class='cd-oeil' cx='12' cy='15.2' r='1.6' fill='url(#cdg" + s + ")'/><path d='M12 16.2v2.2' stroke='url(#cdg" + s + ")' stroke-width='1.4' stroke-linecap='round'/></svg>";
+  const replier = (s, ferme) => {
+    const el = document.getElementById("b" + s), t = el && el.querySelector(".bld-tg"); if (!t) return;
+    el.classList.toggle("ferme", ferme); t.setAttribute("aria-expanded", String(!ferme)); t.title = ferme ? "Déplier les auxiliaires" : "Replier les auxiliaires";
+    const c = el.querySelector(".bld-cd"), v = verr(s), l = v ? "Verrouillé : la liste reste repliée à votre retour" : "Verrouiller la liste repliée";
+    c.hidden = !ferme; c.classList.toggle("on", v); c.setAttribute("aria-pressed", String(v)); c.dataset.l = l; c.title = l; c.setAttribute("aria-label", l); delete c.dataset.p; majAlerte(s);
+  };
+  const majAlerte = s => {   // appelée à chaque image : n'écrit que si le nombre de paliers à acheter change
+    const c = document.querySelector("#b" + s + " .bld-cd"); if (!c || c.hidden) return;
+    const n = L.filter(b => b.s === s && nb(b.id) < T.length && own(b.id) >= T[nb(b.id)]).length; if (c.dataset.p === String(n)) return;
+    c.dataset.p = n; c.classList.toggle("appel", n > 0); const l = c.dataset.l + (n ? " — " + n + (n > 1 ? " paliers à acheter" : " palier à acheter") : ""); c.title = l; c.setAttribute("aria-label", l);
+  };
   const build = (el, s) => {
-    el.insertAdjacentHTML("beforeend", "<h3 class='bld-t'>Auxiliaires " + (s === "G" ? "du Grimoire" : "du Voile") + "</h3>");
+    el.insertAdjacentHTML("beforeend", "<h3 class='bld-t'><button type='button' class='bld-tg' aria-expanded='true'><svg viewBox='0 0 12 12' aria-hidden='true'><path d='M2.5 4.2L6 7.8l3.5-3.6' fill='none' stroke='currentColor' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/></svg><span>Auxiliaires " + (s === "G" ? "du Grimoire" : "du Voile") + "</span></button><button type='button' class='bld-cd' hidden>" + CADENAS(s) + "</button></h3>");
+    el.querySelector(".bld-tg").onclick = () => replier(s, !el.classList.contains("ferme"));
+    el.querySelector(".bld-cd").onclick = () => { try { verr(s) ? localStorage.removeItem(LKR(s)) : localStorage.setItem(LKR(s), "1"); } catch (e) {} replier(s, true); };
     L.filter(b => b.s === s).forEach(b => {
       const w = document.createElement("div"); w.className = "bldw"; w.id = "w_" + b.id;
       const d = document.createElement("div");
@@ -51,8 +72,10 @@ const Passives = (() => {
       r.onclick = e => { const i = e.target.closest("i[data-k]"), bt = e.target.closest(".bpb"); if (bt || (i && +i.dataset.k === nb(b.id))) buyTier(b); };
       w.append(d, r); el.append(w);
     });
+    replier(s, verr(s));
   };
-  const update = () => L.forEach(b => {
+  addEventListener("pageshow", e => { if (e.persisted) ["V", "G"].forEach(s => replier(s, verr(s))); });   // retour par l'historique : même règle qu'une nouvelle visite
+  const update = () => { majAlerte("V"); majAlerte("G"); L.forEach(b => {
     const d = document.getElementById("b_" + b.id), w = document.getElementById("w_" + b.id), n = own(b.id), c = cost(b);
     w.hidden = !(!b.p || own(b.p) > 0 || n > 0);                       // teasing N+1
     d.classList.toggle("can", S[b.s === "G" ? "sg" : "eth"] >= c);
@@ -72,6 +95,6 @@ const Passives = (() => {
     { const px = d.querySelector(".px"), f = v => b.s === "G" ? fN(v) + " Sg" : fEh(v), raw = Math.ceil(b.base * 1.15 ** n), cut = Math.round((1 - M(b.s === "G" ? "sgCost" : "ethCost", 1)) * 100);
       const t = cut > 0 && c < raw ? "<span class='pxo'>" + f(raw) + "</span>" + f(c) + "<span class='pxc' title='Réduction de prix de tes sorts'>−" + cut + " %</span>" : f(c);
       if (px.dataset.h !== t) { px.dataset.h = t; px.innerHTML = t; px.classList.toggle("cut", cut > 0 && c < raw); } }
-  });
-  return { calc, calcWith: M2 => calc0(M2), build, update, L, cost, T, MUL, tierCost, nb };
+  }); };
+  return { calc, calcWith: M2 => calc0(M2), build, update, replier, L, cost, T, MUL, tierCost, nb };
 })();

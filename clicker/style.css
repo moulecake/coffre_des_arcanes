@@ -742,3 +742,22 @@ html.perf-lite .bpc i.dispo{animation:none;transform:scale(1.08)}
 /* ---- Essais sur téléphone réel (384 px) : plus de débordement de 3 px (dessin #tent) ; les 3 boutons restent sur la ligne du retour ---- */
 html,body{overflow-x:clip}
 @media(max-width:480px){.topl{gap:6px}.topl .back{gap:6px;padding:4px 12px 4px 8px}}
+
+/* ---- Repli des auxiliaires : titre cliquable, cadenas (visible repliée), pulsation si un palier attend ---- */
+.bld-t{display:flex;align-items:center;gap:8px;min-height:36px;margin:2px 0 0}
+.bld-tg{display:flex;align-items:center;gap:8px;flex:1;min-width:0;min-height:36px;padding:0 10px;border-radius:10px;border:1px solid rgba(255,255,255,.07);background:rgba(255,255,255,.025);font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;text-align:left;cursor:pointer;transition:border-color .25s,color .25s,background .25s}
+.bld-tg svg{width:12px;height:12px;flex:none;transition:transform .3s cubic-bezier(.3,1.4,.5,1)}
+.voile .bld-tg:hover{border-color:rgba(167,139,250,.5);color:#ddd6fe}.grimoire .bld-tg:hover{border-color:rgba(212,175,55,.5);color:#fde68a}
+.bld-tg:focus-visible,.bld-cd:focus-visible{outline:2px solid #fde68a;outline-offset:2px}
+.blds.ferme>.bldw{display:none}.blds.ferme .bld-tg svg{transform:rotate(-90deg)}
+.blds:not(.ferme)>.bldw{animation:bldOuvre .28s ease-out}
+@keyframes bldOuvre{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.bld-cd{position:relative;flex:none;width:36px;height:36px;padding:0;display:grid;place-items:center;border-radius:50%;border:1px solid rgba(212,175,55,.3);background:radial-gradient(circle at 50% 35%,rgba(109,91,208,.22),rgba(12,9,26,.7));cursor:pointer;animation:bldOuvre .28s ease-out}
+.bld-cd[hidden]{display:none}.bld-cd svg{width:20px;height:20px;overflow:visible;opacity:.62;transition:opacity .25s}
+.bld-cd .cd-anse{transform-box:fill-box;transform-origin:100% 100%;transform:translateY(-1.6px) rotate(24deg);transition:transform .35s cubic-bezier(.3,1.5,.5,1)}
+.bld-cd.on{border-color:rgba(253,230,138,.65)}.bld-cd.on svg{opacity:1}.bld-cd.on .cd-anse{transform:none}
+.bld-cd::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2px solid #fde68a;background:radial-gradient(circle,rgba(253,230,138,.3),transparent 68%);opacity:0;pointer-events:none}
+.bld-cd.appel svg{opacity:1}.bld-cd.appel{border-color:#fde68a}.bld-cd.appel::after{animation:cdAppel 1.6s ease-in-out infinite}
+@keyframes cdAppel{0%,100%{opacity:.12;transform:scale(.9)}50%{opacity:1;transform:scale(1.08)}}
+html.perf-lite .bld-cd.appel::after{animation:none;opacity:.85}
+@media(prefers-reduced-motion:reduce){.bld-cd,.blds:not(.ferme)>.bldw,.bld-cd.appel::after{animation:none}.bld-cd.appel::after{opacity:.85}.bld-tg svg,.bld-cd .cd-anse{transition:none}}
