@@ -198,7 +198,7 @@
     $('b-son').textContent = S.son ? '♪' : '✕'; $('b-son').style.color = S.son ? 'var(--or)' : 'var(--dim)';
     majStk();
   }
-  $('b-son').addEventListener('click', () => { S.son = !S.son; sauver(); majTete(); if (S.son) { Son.reussite(); if (fosse && !fosse.c.fin) Musique.jouer(); } else Musique.arreter(); });
+  $('b-son').addEventListener('click', () => { S.son = !S.son; sauver(); majTete(); if (S.son) { Son.reussite(); if (fosse && !fosse.c.fin) Musique.jouer(); } else Musique.arreter(); MusiqueExp.suivre(); });
   const NAV = [['expedition', 'Expédition', () => G.D20(OR)], ['mage', 'Mage', () => G.SLOT.armure(OR)], ['comptoir', 'Comptoir', () => G.ICO.po(OR)], ['bestiaire', 'Bestiaire', () => G.FAM['bête'](OR)]].concat(window.DjDefis && $('e-defis') ? [['defis', 'Défis', () => G.ICO.defi(OR)]] : []);
   $('nav').innerHTML = NAV.map(([k, l, ic]) => '<button class="pastille" data-nav="' + k + '"><i>' + ic() + '</i>' + l + '</button>').join('');
   $('nav').addEventListener('click', e => { const b = e.target.closest('[data-nav]'); if (b) aller(b.dataset.nav); });
@@ -388,10 +388,10 @@
       + '<div class="hud"><div class="pv"><div class="barre"><i style="transform:scaleX(' + pv.toFixed(3) + ')"></i></div><small>PV ' + p.pv + ' / ' + p.f.pvMax + '</small></div>'
       + '<div class="droite">' + (p.d.infini ? 'Étage ' + p.etage() + ' · ' + p.po + ' PO' : (p.d.mode === 'tuto' ? 'Essai guidé' : (p.d.mode === 'entrainement' ? 'Illusion · ' : '') + 'Salle ' + Math.min(p.i + 1, p.d.salles.length) + ' / ' + p.d.salles.length)) + '<div class="points">' + points + '</div></div></div>';
     if (combat) h += creatureHtml(p.combat.ens[0], s);
-    h += '<button class="carnet" data-act="carnet">Carnet</button></div>';
+    h += '<button class="carnet mus' + (Musique.voulue() && S.son ? '' : ' off') + '" data-act="musique" aria-label="Couper ou remettre la musique">♫</button><button class="carnet" data-act="carnet">Carnet</button></div>';
     h += '<div class="dialogue" id="dialogue">' + dialogue(s) + '</div></div>';
     $('partie').innerHTML = h;
-    ecrireTexte();
+    ecrireTexte(); MusiqueExp.suivre();
   }
   // pastilles des états actifs d'un porteur (etats.js) : icône + tours restants
   function etatsHtml(p) {
@@ -549,6 +549,7 @@
       case 'tp': p.utiliserTP(); break;
       case 'pied': p.remonter(); break;
       case 'suite': ui = { texteFini: false }; rPartie(); montrerAlbinos(); tutoEvent('suite'); return;
+      case 'musique': if (!S.son) { S.son = true; sauver(); majTete(); if (!Musique.voulue()) Musique.basculer(true); } else Musique.basculer(true); b.classList.toggle('off', !Musique.voulue()); MusiqueExp.suivre(); return;
       case 'carnet': ouvrirHistorique('Carnet de l’expédition'); return;
       case 'historique': ouvrirHistorique('Historique de l’expédition'); return;
       case 'retour': if (partie.d.mode === 'tuto') { finTuto(); return; } partie = null; sauver(); rExpedition(); return;
@@ -1501,7 +1502,7 @@
     }
     const voulue = () => { try { return localStorage.getItem(CHANNEL.lsk('fosse-musique')) !== '0'; } catch (e) { return true; } };
     return {
-      voulue, basculer() { try { localStorage.setItem(CHANNEL.lsk('fosse-musique'), voulue() ? '0' : '1'); } catch (e) {} voulue() ? this.jouer() : this.arreter(); },
+      voulue, basculer(muet) { try { localStorage.setItem(CHANNEL.lsk('fosse-musique'), voulue() ? '0' : '1'); } catch (e) {} if (muet) return; voulue() ? this.jouer() : this.arreter(); },
       tempo(phase) { SEIZE = 60 / (piste.bpm[(phase || 1) - 1] || piste.bpm[0]) / 4; },
       piste(k) { piste = PISTES[k] || PISTES.fosse; },
       jouer() { if (on || !S.son || !voulue()) return; try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { return; }
@@ -1511,6 +1512,25 @@
         const t = ac.currentTime + 0.05, L = vic ? [[69, 0], [73, .12], [76, .24], [81, .36], [76, .52], [81, .64]] : [[69, 0], [68, .2], [67, .4], [63, .62]];
         L.forEach(([n, d], i) => note(t + d, N(n), i === L.length - 1 ? 0.9 : 0.22, 'square', 0.07)); L.forEach(([n, d]) => note(t + d, N(n - 24), 0.3, 'triangle', 0.2)); gain = keep; }
     };
+  })();
+  // ---- MUSIQUE DES EXPÉDITIONS (donjons/musique.js, thème « ombres ») : commune aux 3 modes ; elle accélère face au gardien / boss puis se calme.
+  // Même réglage « ♫ » que la Fosse et l'Arène. suivre() peut être appelée n'importe quand : elle accorde la musique à ce qui est à l'écran.
+  const MusiqueExp = (function () {
+    let ac = null, sortie = null, M = null, minuteur = 0;
+    const veut = () => !!(window.DjMusique && ecran === 'expedition' && partie && !partie.fin && !document.hidden && S.son && Musique.voulue());
+    const auBoss = () => !!(partie.combat && (partie.salle() || {}).gardien);
+    function couper() { if (!M) return; clearInterval(minuteur); try { M.couper(ac.currentTime); } catch (e) {} M = null; }
+    function suivre() {
+      if (!veut()) { couper(); return; }
+      try {
+        if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); sortie = ac.createGain(); sortie.gain.value = 0.5; sortie.connect(ac.destination); }
+        if (ac.state === 'suspended') ac.resume();
+        if (!M) { const m = M = DjMusique.creer(ac, 'ombres', sortie); m.caler(ac.currentTime + 0.1); minuteur = setInterval(() => { if (!veut()) { couper(); return; } m.planifier(ac.currentTime + 0.35); }, 60); }
+        M.niveau(auBoss() ? 2 : 1, ac.currentTime);
+      } catch (e) { console.warn('[musique] expédition', e); couper(); }
+    }
+    document.addEventListener('visibilitychange', suivre);
+    return { suivre, etat: () => M ? (auBoss() ? 'boss' : 'exploration') : 'arret' };
   })();
   function finCombatSon() { if (fosse && !fosse.jingle) { fosse.jingle = true; Musique.arreter(); Musique.jingle(fosse.c.fin === 'victoire'); } }
   const nomF = m => m.nom.split(',')[0];

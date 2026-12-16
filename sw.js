@@ -40,6 +40,7 @@ const FILES_TO_CACHE = [
   BASE + 'donjons/donjon.js',
   BASE + 'donjons/glyphes.js',
   BASE + 'donjons/fosse.js',
+  BASE + 'donjons/musique.js',           // moteur musical (expéditions)
   BASE + 'donjons/etats.js',             // v2.a3.53 : moteur d'états (saignement, brûlure…)
   BASE + 'donjons/registre.js',          // Défis 3b : Registre de la Tour             // Défis : La Fosse
   BASE + 'donjons/arene.js',             // v2.a3.55 : l'Arène (duels)

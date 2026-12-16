@@ -143,7 +143,7 @@ nav.pastilles{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-to
 .points{display:flex;gap:3px;justify-content:flex-end;margin-top:4px}
 .points i{width:7px;height:7px;border-radius:50%;border:1px solid rgba(255,255,255,.35)}
 .points i.fait{background:rgba(232,176,74,.6);border-color:transparent} .points i.ici{background:var(--or);box-shadow:0 0 8px var(--or);border-color:transparent}
-.carnet{position:absolute;right:10px;bottom:10px;z-index:3;padding:5px 10px;border-radius:99px;background:rgba(6,8,16,.8);border:1px solid var(--bd2);font-size:11px;font-weight:600}
+.carnet.mus{right:78px;min-width:38px;text-align:center} .carnet.mus.off{opacity:.5;text-decoration:line-through} .carnet{position:absolute;right:10px;bottom:34px;z-index:3;min-height:30px;padding:5px 11px;border-radius:99px;background:rgba(6,8,16,.8);border:1px solid var(--bd2);font-size:11px;font-weight:600}
 .creature{position:absolute;left:50%;bottom:14%;transform:translateX(-50%);width:34%;max-width:150px;aspect-ratio:1;z-index:2}
 .creature .halo{position:absolute;inset:-18%;border-radius:50%;background:radial-gradient(circle,rgba(248,113,113,.28),transparent 65%)}
 .creature.albinos .halo{background:radial-gradient(circle,rgba(255,255,255,.45),rgba(196,181,253,.25) 40%,transparent 68%);animation:nacre 3s ease-in-out infinite}
@@ -957,6 +957,7 @@ html.perf-lite .rembobine .spirale,html.perf-lite .gl-bulle,html.perf-lite .suit
 <script src="bestiaire.js"></script>
 <script src="contenu-s01.js"></script>
 <script src="donjon.js"></script>
+<script src="musique.js"></script>
 <script src="fosse.js"></script>
 <script src="registre.js"></script>
 <script src="glyphes.js"></script>
