@@ -304,7 +304,7 @@
   }
   // ---------------- COMMANDES DE L'ACADÉMIE (tableau des Tours) ----------------
   // Ce ne sont PAS des « quêtes » (mot réservé à une future catégorie) : les maîtres des Tours affichent leurs commandes du jour au tableau.
-  const ctxCmd = () => ({ uid: (window.auth && auth.currentUser && auth.currentUser.uid) || '', ecole: ext.ecole, cast: ext.cast == null ? null : ext.cast, familles: BE.FAMILLES });
+  const ctxCmd = () => ({ uid: (window.auth && auth.currentUser && auth.currentUser.uid) || '', ecole: ext.ecole, cast: ext.sorts ? (ext.sorts.j === DJ.jourCle(Date.now()) ? ext.sorts.n : 0) : null, familles: BE.FAMILLES });
   function commandesDuJour() {
     if (enTuto) return etat().cmd; const ctx = ctxCmd(), C = etat().cmd;
     if (!ctx.uid || !DjCloud.pret()) return C && C.j === DJ.jourCle(Date.now()) ? C : null;   // avant la synchro : jamais de tirage (la graine dépend du compte)
@@ -326,7 +326,7 @@
     return '<article class="pane" id="commandes"><h2>Commandes de l’Académie</h2><p class="dim sm" style="margin:-4px 0 6px">Les maîtres des Tours affichent leurs commandes au tableau de l’Académie. Renouvelées chaque jour à minuit.</p>'
       + C.liste.map((c, i) => ligneCmd(c, i, C)).join('')
       + (C.hebdo ? '<div class="lbl-m" style="margin-top:10px">Commande de la semaine</div>' + ligneCmd(C.hebdo, 'hebdo', C) : '')
-      + '<p class="dim sm" style="margin-top:6px">' + (C.relance ? 'Relance du jour utilisée.' : '1 relance gratuite par jour (↻).') + (ext.cast == null ? '' : ' Les sorts lancés au Grimoire comptent à la prochaine ouverture des Donjons.') + '</p></article>';
+      + '<p class="dim sm" style="margin-top:6px">' + (C.relance ? 'Relance du jour utilisée.' : '1 relance gratuite par jour (↻).') + (!ext.sorts ? '' : ' Les sorts lancés au Grimoire comptent à la prochaine ouverture des Donjons.') + '</p></article>';
   }
   // évènement de jeu → commandes (hors tutoriel) ; une commande remplie l'annonce discrètement
   function cmdEv(type, v, meta) {
@@ -1121,7 +1121,7 @@
     const st = r.state || {}; let ck = null;
     try { ck = r.clicker && r.clicker.json ? JSON.parse(r.clicker.json) : null; } catch (e) {}
     const sp = (ck && ck.sp) || {}; ext.rang = Math.max(1, sp.rank | 0 || 1); ext.ecole = ECOLES[sp.school] ? sp.school : null; ext.ecole2 = ECOLES[sp.school2] && sp.school2 !== sp.school ? sp.school2 : null;   // rang et écoles : ceux du Clicker
-    ext.pseudo = st.pseudo || ext.pseudo || ''; ext.frCoffre = st.fragments || 0; ext.claimed = st.donjonsClaimed || 0; ext.cast = ck && ck.st ? (ck.st.cast || 0) : null;   // sorts lancés au Grimoire (commandes)
+    ext.pseudo = st.pseudo || ext.pseudo || ''; ext.frCoffre = st.fragments || 0; ext.claimed = st.donjonsClaimed || 0; const js = DJ.jourCle(Date.now()); ext.sorts = ck && ((sp.tut && sp.tut.cast) || (ck.st && ck.st.cast)) ? { j: js, n: +((ck.sd && ck.sd[js]) || {}).cast || 0 } : null;   // sorts lancés AUJOURD'HUI au Grimoire (commandes) ; st.cast est une LISTE par sort, pas un nombre
     const inv = st.inventory || {};   // inventaire du Coffre (obj-NNNN, chromatique obj-NNNNc = même objet, ancien slug)
     ext.nb = {}; Object.keys(inv).filter(k => inv[k] > 0).forEach(k => { const m = /^(obj-\d{4})c?$/.exec(k), id = m ? m[1] : (typeof objetDeSlug === 'function' ? objetDeSlug(k) : null); if (id && byId[id]) ext.nb[id] = (ext.nb[id] || 0) + inv[k]; });
     ext.coll = Object.keys(ext.nb);
@@ -1135,12 +1135,12 @@
   // AFFICHAGE IMMÉDIAT : la dernière lecture (rang, école, objets possédés, fragments) est gardée sur l'appareil, par compte ;
   // la page s'affiche tout de suite avec elle, puis se met à jour discrètement quand Firebase répond (rien n'est écrit avant).
   const CLE_EXT = () => CHANNEL.lsk('coffre-donjons-ext');
-  function garderExt(uid) { try { localStorage.setItem(CLE_EXT(), JSON.stringify({ uid, rang: ext.rang, ecole: ext.ecole, ecole2: ext.ecole2, nb: ext.nb, frCoffre: ext.frCoffre, claimed: ext.claimed, cast: ext.cast })); } catch (e) {} }
+  function garderExt(uid) { try { localStorage.setItem(CLE_EXT(), JSON.stringify({ uid, rang: ext.rang, ecole: ext.ecole, ecole2: ext.ecole2, nb: ext.nb, frCoffre: ext.frCoffre, claimed: ext.claimed, sorts: ext.sorts || null })); } catch (e) {} }
   function reprendreExt() {
     let c = null; try { c = JSON.parse(localStorage.getItem(CLE_EXT()) || 'null'); } catch (e) {}
     let l = null; try { l = JSON.parse(localStorage.getItem(CHANNEL.lsk('coffre-donjons')) || 'null'); } catch (e) {}
     if (!c || !c.uid || !l || l.uid !== c.uid) return false;   // jamais l'état d'un autre compte
-    Object.assign(ext, { rang: c.rang || 1, ecole: c.ecole || null, ecole2: c.ecole2 || null, nb: c.nb || {}, frCoffre: c.frCoffre || 0, claimed: c.claimed || 0, cast: c.cast == null ? null : c.cast }); ext.coll = Object.keys(ext.nb);
+    Object.assign(ext, { rang: c.rang || 1, ecole: c.ecole || null, ecole2: c.ecole2 || null, nb: c.nb || {}, frCoffre: c.frCoffre || 0, claimed: c.claimed || 0, sorts: c.sorts || null }); ext.coll = Object.keys(ext.nb);
     return true;
   }
   const synchro = on => { const el = $('synchro'); if (el) el.hidden = !on; };

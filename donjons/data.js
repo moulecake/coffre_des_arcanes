@@ -161,10 +161,10 @@
   function tirerCommande(r, k, ctx, id) {
     const T = CMD[k], c = { id, type: k, n: entre(r, T.n, k === 'butin' ? 10 : 0), po: entre(r, T.po, 5), prog: 0, rendu: false };
     if (k === 'famille') c.x = ctx.familles[Math.floor(r() * ctx.familles.length)];
-    if (k === 'sorts') c.base = ctx.cast || 0;
+    if (k === 'sorts') c.prog = Math.min(c.n, +ctx.cast || 0);   // ctx.cast = sorts lancés AUJOURD'HUI (comme la commande, il repart à zéro à minuit)
     return c;
   }
-  // ctx = { uid, ecole, cast (sorts lancés au Grimoire, total ; null si inconnu), familles: [] }
+  // ctx = { uid, ecole, cast (sorts lancés au Grimoire AUJOURD'HUI ; null si le joueur n'a encore jamais lancé de sort), familles: [] }
   function commandes(D, now, ctx) {
     const j = jourCle(now), s = semaineCle(now), C = D.cmd = D.cmd || { j: '', liste: [], relance: 0, s: '', hebdo: null }; let neuf = false;
     if (C.j !== j) {
@@ -174,7 +174,8 @@
     }
     if (C.s !== s) { const r = graine((ctx.uid || '') + '|S|' + s), ks = Object.keys(HEBDO), k = ks[Math.floor(r() * ks.length)];
       C.s = s; C.hebdo = { id: 'S' + s, type: k, n: HEBDO[k].n, fr: HEBDO[k].fr, prog: 0, rendu: false }; neuf = true; }
-    if (ctx.cast != null) C.liste.forEach(c => { if (c.type === 'sorts' && !c.rendu) c.prog = Math.min(c.n, Math.max(c.prog, ctx.cast - (c.base || 0))); });
+    C.liste.concat(C.hebdo || []).forEach(c => { if (c && !(c.prog >= 0 && c.prog !== null)) { c.prog = 0; neuf = true; } });   // répare les avancements « NaN » (mission des sorts avant le 2026-12-16)
+    if (ctx.cast != null) C.liste.forEach(c => { if (c.type === 'sorts' && !c.rendu) { delete c.base; c.prog = Math.min(c.n, Math.max(c.prog, +ctx.cast || 0)); } });
     return neuf;
   }
   const texteCmd = c => (CMD[c.type] || HEBDO[c.type]).txt(c);
@@ -206,7 +207,7 @@
   // fusion : même jour → avancement max / récompense rendue si rendue quelque part ; sinon le jour le plus récent
   function fusionCmd(a, b, aRecent) {
     a = a || {}; b = b || {}; const plusRecent = (x, y) => (x || '') > (y || '');
-    const fus = (x, y) => (x && y && x.id === y.id) ? Object.assign({}, x, { prog: Math.max(x.prog, y.prog), rendu: x.rendu || y.rendu }) : (x || y);
+    const fus = (x, y) => (x && y && x.id === y.id) ? Object.assign({}, x, { prog: Math.max(+x.prog || 0, +y.prog || 0), rendu: x.rendu || y.rendu }) : (x || y);
     let M;
     if (a.j === b.j) { const base = (a.relance || 0) >= (b.relance || 0) ? a : b, autre = base === a ? b : a;
       M = { j: a.j, relance: Math.max(a.relance || 0, b.relance || 0), liste: (base.liste || []).map(c => fus(c, (autre.liste || []).find(x => x.id === c.id))) }; }

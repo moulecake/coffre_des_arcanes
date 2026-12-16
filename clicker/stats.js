@@ -42,7 +42,7 @@ const StatsLib = (() => {
       const D = s.sd[d] || (s.sd[d] = {});
       for (const k in acc) {
         const v = acc[k]; if (!v) continue; acc[k] = 0; const i = k.indexOf(".");
-        if (i < 0) { s.st[k] = r2(num(s.st[k]) + v); if (DAY.has(k)) D[k] = r2(num(D[k]) + v); }
+        if (i < 0) { if (!isO(s.st[k])) s.st[k] = r2(num(s.st[k]) + v);   /* détail par clé (« cast.evo1 ») : le total ne doit pas l'effacer */ if (DAY.has(k)) D[k] = r2(num(D[k]) + v); }
         else { const g = k.slice(0, i), kk = k.slice(i + 1), o = isO(s.st[g]) ? s.st[g] : (s.st[g] = {}); o[kk] = r2(num(o[kk]) + v); }
       }
       if (first) { const cut = cfg.dayKey(now() - RET * 864e5); for (const x of Object.keys(s.sd)) if (x < cut) delete s.sd[x]; }
