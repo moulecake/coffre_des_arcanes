@@ -1239,10 +1239,10 @@
     let action = '';
     if (c.recu) action = '<p class="antre-recu">Butin de la semaine reçu. Un nouveau Fléau se lèvera mercredi.</p>';
     else if (e.tombe && c.participe) action = '<button class="cta" data-antre-recl>Réclamer le butin</button>';
-    else if (e.tombe) action = '<p class="dim sm">Le Fléau est tombé sans vous cette fois : jouez le Quotidien, la Fosse ou l’Île Maudite pour prendre part au prochain.</p>';
+    else if (e.tombe) action = '<p class="dim sm">Le Fléau est tombé sans vous cette fois : partez au Quotidien ou sur l’Île Maudite pour prendre part au prochain.</p>';
     const ill = !c.destin && !c.recu && (c.q < 7 || c.f < 7) ? DF.prixIllusion(etat().defis, now) : 0;
     // carte de récompense : icône, nom, condition (bulle verte si remplie, dorée sinon)
-    const lot = (cls, ic, col, nom, cond, ok) => '<div class="lot ' + cls + (ok ? ' ok' : '') + '"><i class="li">' + ic(col) + '</i><b>' + nom + '</b>' + bulle(cond, ok ? 'ok' : 'or') + '</div>';
+    const lot = (cls, ic, col, nom, cond, ok) => '<button type="button" class="lot ' + cls + (ok ? ' ok' : '') + '" data-lot="' + cls + '"><i class="li">' + ic(col) + '</i><b>' + nom + '</b>' + bulle(cond, ok ? 'ok' : 'or') + '<em class="lot-q">Comment l’obtenir ›</em></button>';
     return '<article class="pane defi-pane antre' + (e.tombe ? ' tombe' : '') + '">'
       + '<div class="antre-hero ciel-antre">' + G.decor('antre', '#f4a6a6') + '<div class="hero-voile"></div>'
       + '<div class="hero-haut"><span class="badge-boss">' + (e.tombe ? 'Terrassé' : 'Boss de la semaine') + '</span><span class="hero-jour">jour ' + e.jour + '/7</span></div>'
@@ -1251,17 +1251,51 @@
       + '<div class="hero-pv"><b>' + pct + '<small>%</small></b><span>' + esc(e.txt) + '</span></div>'
       + '<div class="antre-barre' + (e.vacille ? ' vacille' : '') + '"><i style="transform:scaleX(' + e.pct.toFixed(3) + ')"></i></div></div>'
       + '<p class="hero-texte">' + esc(F.texte) + '</p>'
+      + (e.tombe ? '' : '<div class="antre-aide"><p>« Inutile de le chercher ici, mage : le Fléau se terre hors de portée. Mais un lien de brume l’unit à ses créatures. <b>Chaque coup porté au Quotidien ou sur l’Île Maudite le blesse à distance</b>, et toute l’Académie frappe avec vous. »<small>Maîtresse Évelyne</small></p>'
+        + '<div class="mpied"><button class="btn" data-vers="quotidien">Quotidien ›</button><button class="btn" data-vers="infini">Île Maudite ›</button></div></div>')
       + '<div class="infos">' + (e.vacille ? bulle('Il vacille : vos coups comptent double', 'ko') : '') + (e.destin ? bulle('Lancement : ' + c.exige + ' jours sur 7 suffisent', 'vio') : bulle('Chaque jour compte', 'vio')) + bulle('Toute l’Académie frappe', '') + (antre.err ? bulle('réservoir injoignable : coups gardés', 'ko') : '') + '</div>'
       + '<div class="antre-stats"><div><b>' + s.deg + '</b><small>vos coups</small></div><div><b>' + aujourd + '</b><small>aujourd’hui / ' + DF.ANTRE.plafondJour + '</small></div><div><b>' + Math.min(c.f, 7) + '</b><small>jours de Fosse</small></div><div><b>' + Math.min(c.q, 7) + '</b><small>Quotidiens</small></div></div>'
       + (attente ? '<p class="dim sm" style="margin:-4px 0 8px;text-align:center">' + attente + ' coups en route vers l’Antre</p>' : '')
       + '<div class="lbl-m">Butin si le Fléau tombe</div><div class="lots">'
       + lot('relique', G.SLOT.amulette, RC.L, 'Relique légendaire', j(c.f) + ' j. ' + (ctx.fosseOuverte ? 'de Fosse' : 'de Quotidien'), c.legendaire)
-      + lot('cles', G.ICO.cle, OR, c.cles === 3 ? '3 clés' : '2 clés <small>(3 à 7/7)</small>', j(c.q) + ' Quotidiens', c.cles > 0)
+      + lot('cles', G.ICO.cle, OR, c.cles === 3 || c.exige === 7 ? '3 clés' : '2 clés <small>(3 à 7/7)</small>', j(c.q) + ' Quotidiens', c.cles > 0)
       + lot('frag', G.ICO.fragment, '#22d3ee', DF.ANTRE.frParticipation + ' fragments', 'avoir participé', c.participe)
       + lot('po', G.ICO.po, OR, (c.po || DF.ANTRE.poMin) + ' PO', 'selon vos coups', c.po > 0) + '</div>'
       + action
       + (ill ? '<button class="btn" data-antre-ill style="margin-top:8px;width:100%">Soudoyer un étudiant illusionniste · ' + ill + ' PO<small style="display:block;color:var(--dim)">il se fait passer pour vous un jour manqué (' + (2 - s.ill) + ' restant' + (2 - s.ill > 1 ? 's' : '') + ')</small></button>' : '')
       + '</article>';
+  }
+  // depuis l'Antre : emmène le joueur là où l'on gagne cette récompense
+  function versAntre(k) {
+    fermer();
+    if (k === 'fosse') { defisSel = 'fosse'; rDefis(); } else { S.mode = k; sauver(); aller('expedition'); }
+    window.scrollTo(0, 0);
+  }
+  // une récompense de l'Antre touchée : ce qu'elle demande, où l'on en est, et le bouton qui y mène
+  function infoLot(k) {
+    const now = Date.now(), ctx = ctxDefis(), c = DF.conditions(etat().defis, now, ctx), s = DF.sem(etat().defis, now), e = etatA(antre.doc, antre.prec, now, ctx), A = DF.ANTRE, j = DJ.jourCle(now);
+    const fo = ctx.fosseOuverte, faitQ = s.q.includes(j), faitF = fo ? s.f.includes(j) : faitQ, auj = s.dj[j] || 0;
+    const ill = c.destin ? '' : ' Un jour manqué ? L’étudiant illusionniste peut en couvrir ' + A.illusion.length + ' par semaine, contre des PO.';
+    const T = {
+      relique: ['Relique légendaire', 'Un objet légendaire, déposé dans votre inventaire du Coffre.',
+        fo ? 'Descendez dans la <b>Fosse</b> ' + c.exige + ' jours différents de la semaine. Une entrée payante par jour suffit, même en cas de défaite ; l’entraînement gratuit ne compte pas.' + ill
+           : 'Partez au <b>Quotidien</b> ' + c.exige + ' jours différents de la semaine.' + ill,
+        Math.min(c.f, 7) + ' jour' + (c.f > 1 ? 's' : '') + ' sur ' + c.exige, c.legendaire, faitF ? 'Le jour d’aujourd’hui est déjà compté.' : 'Aujourd’hui n’est pas encore compté.', [fo ? 'fosse' : 'quotidien']],
+      cles: [c.exige === 7 ? '3 clés' : '2 ou 3 clés', 'Des clés pour ouvrir vos coffres, versées en fragments.',
+        'Partez au <b>Quotidien</b> chaque jour : ' + (c.exige === 7 ? '7 jours donnent 3 clés.' : c.exige + ' jours donnent 2 clés, 7 jours en donnent 3.') + ' Une sortie compte, gagnée ou perdue.' + ill,
+        Math.min(c.q, 7) + ' Quotidien' + (c.q > 1 ? 's' : '') + ' sur ' + (c.cles ? 7 : c.exige), c.cles > 0, faitQ ? 'Le Quotidien d’aujourd’hui est déjà compté.' : 'Le Quotidien d’aujourd’hui vous attend.', ['quotidien']],
+      frag: [A.frParticipation + ' fragments', 'Le remerciement de l’Académie à tous ceux qui ont pris part au combat.',
+        'Partez <b>au moins une fois</b> dans la semaine au Quotidien ou sur l’Île Maudite, et portez-y des coups.', c.participe ? 'Vous avez participé' : 'Pas encore participé', c.participe, '', faitQ ? ['infini'] : ['quotidien', 'infini']],
+      po: ['Pièces d’or', 'Votre prime, à la mesure des coups que vous portez.',
+        'Frappez les créatures du <b>Quotidien</b> et de l’<b>Île Maudite</b> : ' + Math.round(1 / A.poParDegat) + ' dégâts rapportent 1 PO (de ' + A.poMin + ' à ' + A.poMax + ' PO par semaine). L’Île permet de frapper bien plus longtemps.',
+        s.deg + ' dégât' + (s.deg > 1 ? 's' : '') + ', soit ' + c.po + ' PO', c.po > 0, 'Aujourd’hui : ' + auj + ' dégât' + (auj > 1 ? 's comptés' : ' compté') + ' sur ' + A.plafondJour + ' au maximum.', faitQ ? ['infini'] : ['quotidien', 'infini']]
+    }[k]; if (!T) return;
+    const NOM = { fosse: 'Aller à la Fosse', quotidien: 'Aller au Quotidien', infini: 'Aller sur l’Île Maudite' }, dest = e.tombe ? [] : T[6];
+    const etatB = c.recu ? 'Butin de cette semaine déjà reçu. Un nouveau Fléau se lèvera mercredi.' : e.tombe ? (c.participe ? 'Le Fléau est tombé : réclamez votre butin sous les récompenses.' : 'Le Fléau est tombé : la chasse reprendra mercredi.') : 'Le butin se réclame ici, dans l’Antre, dès que le Fléau est terrassé et avant mercredi.';
+    ouvrir(T[0], '<p class="lot-i">' + T[1] + '</p><span class="lbl-m">Que faire ?</span><p class="lot-p">' + T[2] + '</p>'
+      + '<div class="lot-e' + (T[4] ? ' ok' : '') + '"><b>' + T[3] + '</b>' + (T[5] && !e.tombe ? '<small>' + T[5] + '</small>' : '') + '</div><p class="dim sm" style="line-height:1.5">' + etatB + '</p>'
+      + '<div class="mpied">' + (dest.length ? dest.map((d, i) => '<button class="btn' + (i === dest.length - 1 ? ' pri' : '') + '" data-vers="' + d + '">' + NOM[d] + '</button>').join('') : '<button class="btn pri" data-fermer>Compris</button>') + '</div>',
+      { click: ev => { const b = ev.target.closest('[data-vers]'); if (b) versAntre(b.dataset.vers); } });
   }
   // sceau runique du Fléau (anneau gravé qui tourne lentement autour de la créature ; arrêté en Mode optimisé / mouvement réduit)
   const sceauFleau = c => '<svg class="sceau-fl" viewBox="0 0 100 100" aria-hidden="true"><defs><path id="sc-rond" d="M50 50 m-40 0 a40 40 0 1 1 80 0 a40 40 0 1 1 -80 0"/>'
@@ -2010,6 +2044,8 @@
         ouvrir('Notez vos compagnons', corps(), { click: ev => { const b = ev.target.closest('[data-note]'); if (b) { const [uid, n] = b.dataset.note.split('|'); noterF(uid, +n); $('f-corps').innerHTML = corps(); return; }
           if (ev.target.closest('[data-sortir]')) { fermer(); Musique.arreter(); fosse = null; rDefis(); } } }); return; }
       Musique.arreter(); fosse = null; rDefis(); return; }
+    const lo = e.target.closest('[data-lot]'); if (lo) { infoLot(lo.dataset.lot); return; }
+    const vs = e.target.closest('[data-vers]'); if (vs) { versAntre(vs.dataset.vers); return; }
     if (e.target.closest('[data-antre-recl]')) { reclamerAntre(); return; }
     if (e.target.closest('[data-antre-ill]')) {
       const p = DF.prixIllusion(etat().defis, Date.now());
